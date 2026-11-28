@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T00:00:00Z",
+  "title": "Design System: Owner Console",
+  "scope": "Governs owner.html → src/owner/ only. The client app (src/index.css) and the cabinet (src/admin/admin.css) have their own separate system, not recorded here.",
+  "extensions": {
+    "colorMeta": {
+      "grouped-ground": { "role": "neutral", "displayName": "Grouped Ground", "cssVar": "--bg", "source": "var(--tg-theme-secondary-bg-color, #efeff4)", "canonical": "oklch(95.4% 0.007 286.3)", "tonalRamp": ["#0b0b0c", "#242426", "#3f3f42", "#5d5d61", "#808084", "#a4a4a7", "#cacacd", "#eeeef0"] },
+      "section-surface": { "role": "neutral", "displayName": "Section Surface", "cssVar": "--surface", "source": "var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff))", "canonical": "oklch(100% 0 0)", "tonalRamp": ["#0b0b0b", "#242424", "#404040", "#5d5d5d", "#808080", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "pressed-fill": { "role": "neutral", "displayName": "Pressed Fill", "cssVar": "--surface-2", "canonical": "oklch(92.3% 0.007 286.3)", "tonalRamp": ["#0b0b0c", "#242426", "#3f3f42", "#5d5d61", "#808084", "#a4a4a7", "#cacacd", "#eeeef0"] },
+      "primary-ink": { "role": "neutral", "displayName": "Primary Ink", "cssVar": "--text", "source": "var(--tg-theme-text-color, #000000)", "canonical": "oklch(0% 0 0)", "tonalRamp": ["#0b0b0b", "#242424", "#404040", "#5d5d5d", "#808080", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "secondary-ink": { "role": "neutral", "displayName": "Secondary Ink", "cssVar": "--ink-2", "canonical": "oklch(53.6% 0.008 286.1)", "tonalRamp": ["#0b0b0c", "#242426", "#3f3f42", "#5d5d61", "#808084", "#a4a4a8", "#cacacd", "#eeeef0"] },
+      "quiet-glyph": { "role": "neutral", "displayName": "Quiet Glyph", "cssVar": "--ink-3", "canonical": "oklch(64.8% 0.007 286.2)", "tonalRamp": ["#0b0b0c", "#242426", "#3f3f42", "#5d5d61", "#808084", "#a4a4a8", "#cacacd", "#eeeef0"] },
+      "hairline": { "role": "neutral", "displayName": "Hairline", "cssVar": "--line", "canonical": "rgba(60, 60, 67, 0.18)" },
+      "telegram-link": { "role": "primary", "displayName": "Telegram Link", "cssVar": "--accent", "source": "var(--tg-theme-link-color, #1f6fbf)", "canonical": "oklch(53.7% 0.146 252.6)", "tonalRamp": ["#000b1f", "#022447", "#0d4073", "#1b5fa3", "#3e83cd", "#74a8e4", "#a8cefb", "#d8f1ff"] },
+      "telegram-button": { "role": "primary", "displayName": "Telegram Button", "cssVar": "--accent-fill", "source": "var(--tg-theme-button-color, #2481cc)", "canonical": "oklch(58.8% 0.142 248.1)", "tonalRamp": ["#000c1e", "#002545", "#014271", "#0961a0", "#3585ca", "#6faae1", "#a5cff9", "#d6f2ff"] },
+      "on-button": { "role": "primary", "displayName": "On Button", "cssVar": "--on-accent", "source": "var(--tg-theme-button-text-color, #ffffff)", "canonical": "oklch(100% 0 0)" },
+      "growth-green": { "role": "neutral", "displayName": "Growth Green", "cssVar": "--good", "canonical": "oklch(46.1% 0.151 143.8)", "tonalRamp": ["#001000", "#052d07", "#124d15", "#227025", "#469546", "#7ab679", "#add8ab", "#dbf8da"] },
+      "slip-red": { "role": "neutral", "displayName": "Slip Red", "cssVar": "--bad", "canonical": "oklch(53.4% 0.193 29.5)", "tonalRamp": ["#200000", "#490402", "#77130c", "#a92419", "#d54a3b", "#ef8070", "#ffb2a5", "#ffdfd6"] },
+      "series-visits": { "role": "secondary", "displayName": "Visits Blue", "cssVar": "--s-visits", "canonical": "oklch(59.2% 0.171 254.8)", "tonalRamp": ["#000a22", "#00234d", "#013e7d", "#0a5cb0", "#3481db", "#6ea7f0", "#a4ceff", "#d5f1ff"] },
+      "series-upcoming": { "role": "secondary", "displayName": "Upcoming Teal", "cssVar": "--s-upcoming", "canonical": "oklch(69.7% 0.135 172.1)", "tonalRamp": ["#001109", "#002e20", "#004f3a", "#007256", "#009778", "#5db89e", "#9cdac5", "#d1f9eb"] },
+      "series-pending": { "role": "secondary", "displayName": "Pending Orange", "cssVar": "--s-pending", "canonical": "oklch(69.8% 0.177 44.3)", "tonalRamp": ["#1d0200", "#450e00", "#712100", "#a13500", "#cc5819", "#e68960", "#feb89a", "#ffe3cf"] },
+      "grouped-ground-dark": { "role": "neutral", "displayName": "Grouped Ground (dark)", "cssVar": "--bg", "source": "var(--tg-theme-secondary-bg-color, #000000)", "canonical": "oklch(0% 0 0)" },
+      "section-surface-dark": { "role": "neutral", "displayName": "Section Surface (dark)", "cssVar": "--surface", "canonical": "oklch(22.7% 0.004 286.1)", "tonalRamp": ["#0b0b0c", "#242425", "#3f3f41", "#5d5d5f", "#808082", "#a4a4a6", "#cacacc", "#eeeeef"] },
+      "pressed-fill-dark": { "role": "neutral", "displayName": "Pressed Fill (dark)", "cssVar": "--surface-2" },
+      "primary-ink-dark": { "role": "neutral", "displayName": "Primary Ink (dark)", "cssVar": "--text" },
+      "secondary-ink-dark": { "role": "neutral", "displayName": "Secondary Ink (dark)", "cssVar": "--ink-2", "canonical": "oklch(68.2% 0.010 286.1)", "tonalRamp": ["#0b0b0d", "#242426", "#3f3f43", "#5d5d63", "#7f7f86", "#a4a4a9", "#cacace", "#eeeef1"] },
+      "quiet-glyph-dark": { "role": "neutral", "displayName": "Quiet Glyph (dark)", "cssVar": "--ink-3" },
+      "hairline-dark": { "role": "neutral", "displayName": "Hairline (dark)", "cssVar": "--line" },
+      "telegram-link-dark": { "role": "primary", "displayName": "Telegram Link (dark)", "cssVar": "--accent", "canonical": "oklch(63.7% 0.182 258.6)", "tonalRamp": ["#000924", "#022150", "#0b3c81", "#1859b6", "#3b7de2", "#71a5f5", "#a5ccff", "#d6f0ff"] },
+      "telegram-button-dark": { "role": "primary", "displayName": "Telegram Button (dark)", "cssVar": "--accent-fill", "canonical": "oklch(63.7% 0.182 258.6)" },
+      "growth-green-dark": { "role": "neutral", "displayName": "Growth Green (dark)", "cssVar": "--good", "canonical": "oklch(73.3% 0.183 143.9)", "tonalRamp": ["#001100", "#002e00", "#004f02", "#00730b", "#2f9835", "#6eba6e", "#a5dba3", "#d7fad5"] },
+      "slip-red-dark": { "role": "neutral", "displayName": "Slip Red (dark)", "cssVar": "--bad", "canonical": "oklch(70.7% 0.185 25.9)", "tonalRamp": ["#1f0001", "#480708", "#751617", "#a62827", "#d24d47", "#ec8178", "#ffb3aa", "#ffdfd9"] },
+      "series-visits-dark": { "role": "secondary", "displayName": "Visits Blue (dark)", "cssVar": "--s-visits", "canonical": "oklch(63.6% 0.168 253.6)", "tonalRamp": ["#000a22", "#00234c", "#003f7b", "#055dae", "#3281d9", "#6da8ee", "#a3ceff", "#d5f1ff"] },
+      "series-upcoming-dark": { "role": "secondary", "displayName": "Upcoming Teal (dark)", "cssVar": "--s-upcoming", "canonical": "oklch(65.2% 0.126 172.7)", "tonalRamp": ["#001009", "#002e21", "#004e3b", "#007157", "#039679", "#64b79f", "#9fd9c6", "#d3f8ec"] },
+      "series-pending-dark": { "role": "secondary", "displayName": "Pending Orange (dark)", "cssVar": "--s-pending", "canonical": "oklch(66.1% 0.177 43.7)", "tonalRamp": ["#1d0200", "#450e00", "#712100", "#a13500", "#cc581c", "#e68961", "#feb89a", "#ffe3cf"] }
+    },
+    "categoricalHues": {
+      "purpose": "Avatar tints only, mixed 22% into --surface; hue picked by salon id.",
+      "light": ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
+      "dark": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+    },
+    "typographyMeta": {
+      "large-title": { "displayName": "Large Title", "purpose": "«Мастера» on the list. A master's name on the card uses 26px, the error title 22px." },
+      "stat-figure": { "displayName": "Stat Figure", "purpose": "Headline count in summary cards. 26px in the three-up row." },
+      "headline": { "displayName": "Headline", "purpose": "Counts in the cancellations and source pairs grid." },
+      "title": { "displayName": "Title", "purpose": "Row titles. The right-hand row count is 600 at 17px." },
+      "body": { "displayName": "Body", "purpose": "Base text and text buttons. The filled button is 600 at 17px." },
+      "subtitle": { "displayName": "Subtitle", "purpose": "Row subtitles, the line under the title, notices." },
+      "label": { "displayName": "Label", "purpose": "Stat labels and meta, legend, footnotes, row deltas (500)." },
+      "section-header": { "displayName": "Section Header", "purpose": "Uppercase secondary-ink label over every inset group (Telegram's grouped-list header)." },
+      "micro": { "displayName": "Micro", "purpose": "Chart axis values, column month labels, table column headers." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "push", "value": "0.24s cubic-bezier(0.16, 1, 0.3, 1); from translateX(24px), opacity 0.4", "purpose": "A master's card entering from the list. Turned off under prefers-reduced-motion." },
+      { "name": "spin", "value": "0.9s linear infinite rotate", "purpose": "The refresh icon while loading. Turned off under prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "content-max", "value": "560px" }
+    ],
+    "focusRing": "outline: 2px solid var(--accent); outline-offset: 2px (−2px inside groups and chart columns)"
+  },
+  "components": [
+    {
+      "name": "Grouped List",
+      "kind": "nav",
+      "refersTo": "list-row",
+      "description": "Section header over an inset group of tappable rows: avatar, title/subtitle, sparkline, count over delta, chevron.",
+      "html": "<p class=\"ds-section-head\">Все мастера</p><ul class=\"ds-group\"><li><button class=\"ds-row\"><span class=\"ds-avatar\" style=\"--hue:#257de0\">А</span><span class=\"ds-row-main\"><span class=\"ds-row-title\">Анна</span><span class=\"ds-row-sub\">@anna_nails</span></span><span class=\"ds-spark\"><i style=\"height:40%\"></i><i style=\"height:60%\"></i><i style=\"height:55%\"></i><i style=\"height:80%\"></i><i style=\"height:70%\"></i><i class=\"cur\" style=\"height:100%\"></i></span><span class=\"ds-row-num\"><span class=\"ds-row-count\">48</span><span class=\"ds-row-delta up\">+12 %</span></span><svg class=\"ds-chev\" width=\"8\" height=\"13\" viewBox=\"0 0 8 13\"><path d=\"M1.5 1.5 6.5 6.5l-5 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></button></li><li><button class=\"ds-row\"><span class=\"ds-avatar\" style=\"--hue:#f47230\">М</span><span class=\"ds-row-main\"><span class=\"ds-row-title\">Мария</span><span class=\"ds-row-sub\">maria</span></span><span class=\"ds-spark\"><i style=\"height:90%\"></i><i style=\"height:70%\"></i><i style=\"height:60%\"></i><i style=\"height:50%\"></i><i style=\"height:45%\"></i><i class=\"cur\" style=\"height:30%\"></i></span><span class=\"ds-row-num\"><span class=\"ds-row-count\">9</span><span class=\"ds-row-delta down\">−25 %</span></span><svg class=\"ds-chev\" width=\"8\" height=\"13\" viewBox=\"0 0 8 13\"><path d=\"M1.5 1.5 6.5 6.5l-5 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></button></li></ul>",
+      "css": ".ds-section-head { margin: 24px 16px 7px; color: var(--ink-2, #6d6d72); font: 400 13px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-transform: uppercase; letter-spacing: 0.02em; } .ds-group { list-style: none; margin: 0; padding: 0; background: var(--surface, #ffffff); border-radius: 12px; overflow: hidden; } .ds-group > li + li > .ds-row::before { content: ''; position: absolute; top: 0; right: 0; left: 66px; border-top: 0.5px solid var(--line, rgba(60,60,67,0.18)); } .ds-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 9px 14px; border: 0; background: none; color: var(--text, #000000); font: 400 16px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-align: left; cursor: pointer; } .ds-row:active { background: var(--surface-2, #e5e5ea); } .ds-row:focus-visible { outline: 2px solid var(--accent, #1f6fbf); outline-offset: -2px; } .ds-avatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--hue) 22%, var(--surface, #ffffff)); font-size: 17px; font-weight: 600; } .ds-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .ds-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-row-sub { color: var(--ink-2, #6d6d72); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-spark { flex: none; display: flex; align-items: flex-end; gap: 2px; width: 34px; height: 22px; border-bottom: 1px solid var(--line, rgba(60,60,67,0.18)); } .ds-spark i { flex: 1; background: var(--ink-3, #8e8e93); border-radius: 1.5px 1.5px 0 0; } .ds-spark i.cur { background: var(--accent-fill, #2481cc); } .ds-row-num { display: flex; flex-direction: column; align-items: flex-end; min-width: 44px; font-variant-numeric: tabular-nums; } .ds-row-count { font-size: 17px; font-weight: 600; } .ds-row-delta { font-size: 13px; font-weight: 500; color: var(--ink-2, #6d6d72); } .ds-row-delta.up { color: var(--good, #006c10); } .ds-row-delta.down { color: var(--bad, #c4281c); } .ds-chev { flex: none; color: var(--ink-3, #8e8e93); }"
+    },
+    {
+      "name": "Stat Card",
+      "kind": "card",
+      "refersTo": "stat-card",
+      "description": "Summary card: 13px label, 34px tabular figure, meta line with a coloured month-over-month delta.",
+      "html": "<div class=\"ds-stats\"><div class=\"ds-stat\"><p class=\"ds-stat-label\">Записей в ноябре</p><p class=\"ds-stat-value\">117</p><p class=\"ds-stat-meta\"><span class=\"ds-delta up\">+22 (+23 %)</span> к октябрю</p></div><div class=\"ds-stat\"><p class=\"ds-stat-label\">Мастеров</p><p class=\"ds-stat-value\">6</p><p class=\"ds-stat-meta\">5 с записями в ноябре</p></div></div>",
+      "css": ".ds-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; } .ds-stat { background: var(--surface, #ffffff); color: var(--text, #000000); border-radius: 12px; padding: 12px 14px 13px; min-height: 104px; } .ds-stat p { margin: 0; } .ds-stat-label { color: var(--ink-2, #6d6d72); font-size: 13px; } .ds-stat-value { margin-top: 4px !important; font-size: 34px; line-height: 1.05; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; } .ds-stat-meta { margin-top: 6px !important; color: var(--ink-2, #6d6d72); font-size: 13px; } .ds-delta { font-weight: 600; white-space: nowrap; } .ds-delta.up { color: var(--good, #006c10); } .ds-delta.down { color: var(--bad, #c4281c); }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled button: full-width, Telegram button colour, 12px radius. Used for «Повторить» on the error screen.",
+      "html": "<button class=\"ds-btn-primary\">Повторить</button>",
+      "css": ".ds-btn-primary { display: block; width: 100%; min-height: 50px; border: 0; border-radius: 12px; background: var(--accent-fill, #2481cc); color: var(--on-accent, #ffffff); font: 600 17px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; cursor: pointer; } .ds-btn-primary:active { filter: brightness(0.92); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent, #1f6fbf); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.6; cursor: default; }"
+    },
+    {
+      "name": "Text Button",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Link-coloured action with an optional 16px stroke icon, 44px tap height, no fill: «Обновить», «Повторить», browser back.",
+      "html": "<button class=\"ds-text-btn\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Обновить</button>",
+      "css": ".ds-text-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent, #1f6fbf); font: 400 16px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; white-space: nowrap; cursor: pointer; } .ds-text-btn:active { opacity: 0.6; } .ds-text-btn:focus-visible { outline: 2px solid var(--accent, #1f6fbf); outline-offset: 2px; border-radius: 6px; } .ds-text-btn:disabled { opacity: 0.55; cursor: default; }"
+    },
+    {
+      "name": "Month Chart",
+      "kind": "custom",
+      "refersTo": "inset-group",
+      "description": "Stacked monthly bars (visits, upcoming, pending) on one baseline with 4px caps and 2px gaps. A tapped column is selected and fills the readout and legend.",
+      "html": "<div class=\"ds-chart\"><p class=\"ds-readout\"><span>Ноябрь 2026</span><span>24 записи</span></p><ul class=\"ds-legend\"><li><i class=\"ds-sw\" style=\"background:var(--s-visits,#257de0)\"></i>Визиты <b>14</b></li><li><i class=\"ds-sw\" style=\"background:var(--s-upcoming,#00b894)\"></i>Предстоят <b>7</b></li><li><i class=\"ds-sw\" style=\"background:var(--s-pending,#f47230)\"></i>Заявки <b>3</b></li></ul><div class=\"ds-cols\"><button class=\"ds-col\"><span class=\"ds-track\"><span class=\"ds-stack\" style=\"height:50%\"><span class=\"ds-seg\" style=\"flex-grow:3;background:var(--s-visits,#257de0)\"></span><span class=\"ds-seg\" style=\"flex-grow:1;background:var(--s-upcoming,#00b894)\"></span></span></span><span class=\"ds-col-label\">сент</span></button><button class=\"ds-col\"><span class=\"ds-track\"><span class=\"ds-stack\" style=\"height:70%\"><span class=\"ds-seg\" style=\"flex-grow:4;background:var(--s-visits,#257de0)\"></span><span class=\"ds-seg\" style=\"flex-grow:2;background:var(--s-upcoming,#00b894)\"></span></span></span><span class=\"ds-col-label\">окт</span></button><button class=\"ds-col\" aria-pressed=\"true\"><span class=\"ds-track\"><span class=\"ds-stack\" style=\"height:96%\"><span class=\"ds-seg\" style=\"flex-grow:14;background:var(--s-visits,#257de0)\"></span><span class=\"ds-seg\" style=\"flex-grow:7;background:var(--s-upcoming,#00b894)\"></span><span class=\"ds-seg\" style=\"flex-grow:3;background:var(--s-pending,#f47230)\"></span></span></span><span class=\"ds-col-label\">нояб</span></button></div></div>",
+      "css": ".ds-chart { background: var(--surface, #ffffff); color: var(--text, #000000); border-radius: 12px; padding: 14px 14px 10px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; } .ds-readout { display: flex; justify-content: space-between; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 14px; padding: 0; list-style: none; color: var(--ink-2, #6d6d72); font-size: 13px; } .ds-legend li { display: inline-flex; align-items: center; gap: 5px; } .ds-legend b { color: var(--text, #000000); font-weight: 600; font-variant-numeric: tabular-nums; } .ds-sw { width: 10px; height: 10px; border-radius: 3px; } .ds-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: 140px; border-bottom: 1px solid var(--ink-3, #8e8e93); } .ds-col { display: flex; flex-direction: column; align-items: center; height: 100%; border: 0; background: none; border-radius: 6px; cursor: pointer; padding: 0; } .ds-col[aria-pressed='true'] { background: var(--surface-2, #e5e5ea); } .ds-col:focus-visible { outline: 2px solid var(--accent, #1f6fbf); outline-offset: -2px; } .ds-track { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; padding-top: 6px; } .ds-stack { display: flex; flex-direction: column-reverse; gap: 2px; width: 14px; } .ds-seg { flex-basis: 0; min-height: 2px; } .ds-seg:last-child { border-radius: 4px 4px 0 0; } .ds-col-label { height: 22px; display: flex; align-items: center; color: var(--ink-2, #6d6d72); font-size: 11px; } .ds-col[aria-pressed='true'] .ds-col-label { color: var(--text, #000000); font-weight: 600; }"
+    },
+    {
+      "name": "Stale Notice",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "Shown when a refresh failed: when the data is from, plus «Повторить». The last good data stays below it.",
+      "html": "<div class=\"ds-notice\"><p>Не удалось обновить — данные на 14:05. Нет соединения.</p><button class=\"ds-notice-btn\">Повторить</button></div>",
+      "css": ".ds-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; background: var(--surface, #ffffff); color: var(--text, #000000); border: 1px solid var(--line, rgba(60,60,67,0.18)); border-radius: 12px; font: 400 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; } .ds-notice p { margin: 0; } .ds-notice-btn { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent, #1f6fbf); font: inherit; font-size: 16px; cursor: pointer; } .ds-notice-btn:focus-visible { outline: 2px solid var(--accent, #1f6fbf); outline-offset: 2px; border-radius: 6px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Native Settings Screen",
+    "overview": "The console is a Telegram screen, not a dashboard product. An owner opens it a few times a month on a phone and should know where everything is before noticing any styling: a large title, two summary cards, then grouped inset lists exactly where Telegram's own settings put them. The user chose the category standard on purpose. The bar is Telegram's own UI, met at full craft rather than approximated.\n\nColour comes from Telegram itself. Every ground, surface, ink, link and button colour reads a `--tg-theme-*` theme param first, and falls back to Telegram iOS light and dark values in a plain browser. The console adds its own colours in only two places, where the platform's are not good enough: a secondary ink (Telegram's hint colour falls below 4.5:1) and a validated three-series chart palette. Density is calm and list-shaped. The only motion is a short push when a master's card opens, plus a spinner on refresh.",
+    "keyCharacteristics": [
+      "Platform-borrowed palette through `--tg-theme-*`, with Telegram iOS fallbacks in both themes.",
+      "System UI font stack, tabular numerals for every count.",
+      "12px-radius inset groups on a grey grouped ground, with 0.5px hairlines inset past the avatar.",
+      "Uppercase secondary-ink section headers above each group.",
+      "Round initial avatars tinted per salon from an 8-hue categorical set.",
+      "Hand-built HTML charts: stacked bars from one baseline, 4px caps, 2px gaps."
+    ],
+    "rules": [
+      { "name": "The Borrowed Palette Rule", "body": "Every ground, surface, ink and accent reads `var(--tg-theme-…, <iOS fallback>)`. A new colour role takes a theme param first and invents a value only when the param fails a measured test (contrast, series separation).", "section": "colors" },
+      { "name": "The Two Blocks Rule", "body": "Literal colours live only in the light and dark token blocks at the top of `owner.css` (the dark block is written twice: `html[data-theme=\"dark\"]` and the `prefers-color-scheme` first-frame copy). Below them, no literal colour appears, and all three blocks list the same tokens.", "section": "colors" },
+      { "name": "The Glyph-Not-Text Rule", "body": "Quiet Glyph (`#8e8e93`, about 3.3:1 on white) never carries text. Any text that has to read as secondary uses Secondary Ink.", "section": "colors" },
+      { "name": "The Tabular Count Rule", "body": "Every number that sits in a column or changes on refresh (row counts, table cells, legend values, pair values, axis labels) uses tabular numerals.", "section": "typography" },
+      { "name": "The One Face Rule", "body": "No webfont is loaded for the console. The system stack is the world's native material, not a fallback.", "section": "typography" },
+      { "name": "The Tonal Grouping Rule", "body": "A group's edge is its surface colour against the ground. Never a shadow, and never a border, except on the stale-data notice, which carries one 1px hairline so it reads as a status rather than another group.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do read every colour role through `var(--tg-theme-…, <Telegram iOS fallback>)`, and list each token in all three theme blocks of `owner.css`.",
+      "Do keep text secondary with Secondary Ink (`--ink-2`). Quiet Glyph is for chevrons, spark bars and baselines only.",
+      "Do build new content as a section header plus an inset group of 12px radius on the grouped ground, with 0.5px hairlines inset to the row text.",
+      "Do set every count, table cell and axis value in tabular numerals.",
+      "Do colour chart data only with the validated series tokens (`--s-visits`, `--s-upcoming`, `--s-pending`), using their dark-mode values in dark mode.",
+      "Do keep tap targets at least 44px and rows at least 56px, and respect `prefers-reduced-motion` (it turns off the push and the spinner)."
+    ],
+    "donts": [
+      "Don't carry the client or cabinet system into the console: no magenta accent, no warm neutrals, no Playfair Display or Onest. The console must never resemble the master's cabinet.",
+      "Don't add shadows or card borders. Groups separate from the ground by tone alone.",
+      "Don't load a webfont or a second family. The system UI stack is the console's typeface.",
+      "Don't write a literal colour below the token blocks of `owner.css`.",
+      "Don't use Growth Green or Slip Red for anything except a month-over-month delta.",
+      "Don't add a manual theme toggle. The console always follows Telegram's colour scheme, or the system's in a browser."
+    ]
+  }
+}

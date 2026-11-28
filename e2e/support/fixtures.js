@@ -1,5 +1,5 @@
 import { test as base, expect } from "@playwright/test";
-import { CLIENT, MASTER, installFakeSupabase, telegramStub } from "./fake-supabase.js";
+import { CLIENT, MASTER, OWNER, installFakeSupabase, telegramStub } from "./fake-supabase.js";
 
 /**
  * Открыть страницу «из Telegram»: window.Telegram.WebApp с initData этого
@@ -74,6 +74,14 @@ export const test = base.extend({
           })
         ),
     });
+  },
+
+  // Консоль владельцев (owner.html), открытая из Telegram владельцем.
+  owner: async ({ page, backend }, use) => {
+    await withTelegram(page, OWNER);
+    await page.goto("/owner.html");
+    await expect(page.getByRole("heading", { name: "Мастера", exact: true })).toBeVisible();
+    await use({ page, backend });
   },
 
   miniapp: async ({ page, backend, fakeClock }, use) => {

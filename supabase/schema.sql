@@ -2851,6 +2851,116 @@ select 1, * from (values
 ) as seed(emoji, title, body, sort)
 where not exists (select 1 from public.info_blocks where salon_id = 1);
 
+-- ═══════════════════════════════════════════════════════════════
+--  Консоль владельцев мини-аппа (owner.html → /api/owner)
+--
+--  Единственное место, которое читает ВСЕ салоны сразу. Владельцы —
+--  те, кто держит этот деплой и подключает мастеров; их Telegram id —
+--  в public.owners (ниже). Вход — свой бот (OWNER_BOT_TOKEN), сессии
+--  Supabase у владельца нет.
+--
+--  Только service role (маршрут api/owner) и только счётчики: имя и
+--  логин мастера из settings/profiles, число клиентов и записей. Ни
+--  имён, ни контактов, ни комментариев клиентов здесь нет — не
+--  добавляйте их: это новая цель обработки ПДн (152-ФЗ).
+--
+--  months — только месяцы, где записи были ([{month: 'ГГГГ-ММ', …}]),
+--  по дню записи (не по дню заявки), последние p_months месяцев по
+--  Тбилиси, включая текущий. Пустые месяцы дописывает _shared/owner.js.
+--  visits — подтверждённые, которые уже начались; отмены — по
+--  cancelled_by (пусто у старых строк — считаем мастером).
+-- ═══════════════════════════════════════════════════════════════
+
+-- ─── Владельцы консоли ──────────────────────────────────────────
+--  Telegram id тех, кому api/owner отдаёт сводку. Глобальная таблица,
+--  не салонная: владелец видит все салоны. Только service role — как
+--  public.consents: RLS включён, политик нет, у anon/authenticated нет
+--  прав вовсе. Ни мастер, ни клиент, ни add-master владельца не заводят:
+--  только SQL Editor. Пустая таблица — консоль не пускает никого (403).
+--
+--  Добавить владельца (id — у @userinfobot в Telegram):
+--    insert into public.owners (telegram_id, note) values (123456789, 'Имя');
+--  Убрать: delete from public.owners where telegram_id = 123456789;
+create table if not exists public.owners (
+  telegram_id bigint primary key check (telegram_id > 0),
+  note        text not null default '' check (length(note) <= 100),
+  created_at  timestamptz not null default now()
+);
+alter table public.owners enable row level security;
+revoke all on public.owners from anon, authenticated;
+
+create or replace function public.owner_overview(p_months integer default 12)
+returns table (
+  salon_id        smallint,
+  slug            text,
+  created_at      timestamptz,
+  master_name     text,
+  master_username text,
+  masters         jsonb,
+  client_count    integer,
+  last_booking_at timestamptz,
+  months          jsonb
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with span as (
+    select (m.cur - make_interval(months => greatest(1, least(coalesce(p_months, 12), 36)) - 1))::date as first,
+           (m.cur + interval '1 month')::date as stop
+      from (select date_trunc('month', now() at time zone 'Asia/Tbilisi')::date as cur) m
+  ), agg as (
+    select b.salon_id,
+           to_char(b.day, 'YYYY-MM') as month,
+           count(*)::int                                                      as total,
+           count(*) filter (where b.status = 'new')::int                      as pending,
+           count(*) filter (where b.status = 'ok')::int                       as confirmed,
+           count(*) filter (where b.status = 'ok'
+                              and public.booking_starts_at(b.day, b.start_min) <= now())::int as visits,
+           count(*) filter (where b.status = 'cancelled' and b.cancelled_by = 'client')::int  as cancelled_client,
+           count(*) filter (where b.status = 'cancelled' and b.cancelled_by <> 'client')::int as cancelled_master,
+           count(*) filter (where b.source = 'client')::int                   as from_client,
+           count(*) filter (where b.source = 'master')::int                   as from_master
+      from public.bookings b, span
+     where b.day >= span.first and b.day < span.stop
+     group by b.salon_id, to_char(b.day, 'YYYY-MM')
+  )
+  select s.id,
+         s.slug,
+         s.created_at,
+         coalesce(st.master_name, ''),
+         coalesce(st.master_username, ''),
+         coalesce((
+           select jsonb_agg(jsonb_build_object(
+                    'username',      p.telegram_username,
+                    'first_name',    p.first_name,
+                    'last_name',     p.last_name,
+                    'last_login_at', p.last_login_at)
+                  order by p.created_at, p.id)
+             from public.profiles p
+            where p.salon_id = s.id and p.role = 'master'
+         ), '[]'::jsonb),
+         (select count(*)::int from public.clients c where c.salon_id = s.id),
+         (select max(b.created_at) from public.bookings b where b.salon_id = s.id),
+         coalesce((
+           select jsonb_agg(jsonb_build_object(
+                    'month', a.month, 'total', a.total, 'pending', a.pending,
+                    'confirmed', a.confirmed, 'visits', a.visits,
+                    'cancelled_client', a.cancelled_client, 'cancelled_master', a.cancelled_master,
+                    'from_client', a.from_client, 'from_master', a.from_master)
+                  order by a.month)
+             from agg a
+            where a.salon_id = s.id
+         ), '[]'::jsonb)
+    from public.salons s
+    left join public.settings st on st.salon_id = s.id
+   order by s.id
+$$;
+
+revoke all on function public.owner_overview(integer) from public, anon, authenticated;
+grant execute on function public.owner_overview(integer) to service_role;
+
 -- ─── Триггерные функции — не RPC ────────────────────────────────
 --  Supabase по умолчанию даёт anon/authenticated execute на всё в public,
 --  и триггерные функции видны как /rest/v1/rpc/…. Вызвать их так нельзя

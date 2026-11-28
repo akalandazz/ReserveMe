@@ -27,7 +27,7 @@ All tests are Playwright, in three projects (`playwright.config.js`):
   doesn't handle; extend it when a new flow reads or writes a new table.
 - **`unit`** (`e2e/unit`) — `supabase/functions/_shared/telegram-init-data.js`, signing its
   fixtures with its own `node:crypto` code (never with the module under test).
-- **`integration`** (`e2e/integration`) — the real Edge Functions (`api`: `/api/auth`, `/api/bot`, `/api/invite`, `/api/master-notify`, `/api/analytics`; `send-reminders`), PostgREST and
+- **`integration`** (`e2e/integration`) — the real Edge Functions (`api`: `/api/auth`, `/api/bot`, `/api/invite`, `/api/master-notify`, `/api/analytics`, `/api/owner`; `send-reminders`), PostgREST and
   the RLS from `schema.sql`, on a **local** Supabase in Docker (`npx supabase start …`,
   then `SUPABASE_IT_URL`/`SUPABASE_IT_ANON_KEY`/`SUPABASE_IT_SERVICE_KEY` from
   `npx supabase status -o env`; exact commands in `e2e/integration/support.js`). Skipped
@@ -54,6 +54,10 @@ Two Telegram Mini Apps in one repo, one React 19 + Vite 8 codebase:
   separate bundle, separate CSS (`src/admin/admin.css`, not `src/index.css`), separate
   Telegram Mini App / bot menu button. **Never import client screens into `src/admin/`
   or vice versa** — see "Two apps" below for what's shared and what isn't.
+- **The owner console** (`owner.html` → `src/owner/main.jsx` → `src/owner/OwnerApp.jsx`) —
+  a read-only overview for the **mini-app owners** (whoever runs this deployment and
+  connects masters), never for masters or clients. Its own bot, bundle and CSS; see
+  «The owner console» below.
 
 Supabase holds salon content (services, prices, working hours, address, the «Важная
 информация» blocks) so the master can edit it from the cabinet instead of editing code,
@@ -267,6 +271,8 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
 - `security definer` code bypasses RLS, so it filters by salon **explicitly**
   (`link_booking_client`, `delete_client`, `busy_slots`, `hours_for_day`,
   `assert_client_slot`). Any new definer function or view must do the same.
+  The **one deliberate exception** is `owner_overview()` (the owner console, below):
+  service role only, counts only.
 - Content is **no longer public**: anon reads nothing, `content.js` loads only after
   sign-in, and its cache key is per salon (`vs_content_v1:<slug>`).
 - Reminders: `claim_due_reminders()` returns `salon_id`; `send-reminders` sends each
@@ -290,6 +296,47 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
   default is `null` there.
 - `e2e/integration/tenancy.spec.js` is the proof: add a case there for every new table,
   view or RPC.
+
+### The owner console
+
+The only view across salons, for the people who run the deployment («владельцы»).
+Masters and clients never reach it, and nothing they or `add-master` can do grants it.
+
+- **Its own bot, no session.** The owner bot's menu button opens `owner.html`
+  (`node scripts/setup-owner-bot.mjs` with `TELEGRAM_OWNER_BOT_TOKEN` and
+  `OWNER_APP_URL`). Every request is `POST /api/owner { initData }`
+  ([api/owner.ts](supabase/functions/api/owner.ts)): the signature is checked with
+  `OWNER_BOT_TOKEN` only, then `user.id` must have a row in **`public.owners`**
+  (`telegram_id`, `note`; global, not per salon — **not** a role in `profiles`).
+  `owners` is service-role only like `consents` (RLS on, no policies, everything revoked
+  from `anon`/`authenticated`); owners are added and removed only in the SQL editor
+  (`insert into public.owners (telegram_id, note) values (…)`), and an empty table lets
+  nobody in. A salon bot's `initData` is 401, a non-owner 403. An `OWNER_BOT_TOKEN`
+  equal to any salon bot is refused (`not_configured`), so one bot's `initData` never
+  opens two doors. No Supabase session and no `profiles`/consent row for the owner.
+- **Data**: `owner_overview(p_months)` in `schema.sql` — `security definer`, granted to
+  `service_role` only — returns per salon the master name/@username, master profiles
+  (name, @username, last login), client count, last booking time and per-month counts
+  (by appointment `day`, Tbilisi): `total`, `pending`, `confirmed`, `visits` (ok and
+  started), `cancelled_client`/`cancelled_master`, `from_client`/`from_master`.
+  **Never** add client names, contacts or comments to it — that is a new 152-ФЗ
+  purpose. [_shared/owner.js](supabase/functions/_shared/owner.js) (pure, unit-tested)
+  parses the allowlist and fills the 12 months; «записи» in headline numbers = all
+  but cancelled. No revenue (not decided yet).
+- **UI** (`src/owner/`): Russian, list of masters sorted by this month → master card
+  (stats, 12-month stacked chart, month table, master accounts). Calls the route with a
+  plain `fetch` (`api.js`) — it does **not** import `src/supabase.js`, `src/telegram.js`
+  or `src/theme.js` (those pull in salon content); `tg.js`/`theme.js` there are its own.
+  BackButton wiring is the same three effects as `App.jsx`.
+- **Looks like Telegram, on purpose** (the owners asked for it to never be mistaken for
+  the cabinet): `owner.css` takes surfaces, text and accent from `--tg-theme-*` with
+  Telegram-iOS fallbacks — the one exception to «the palette is the app's own» below.
+  Secondary text and chart colours stay its own (`hint_color` is under 4.5:1; the chart
+  series are validated).
+- Tests: `e2e/unit/owner.spec.js`, `e2e/integration/owner.spec.js` (route + RLS on the
+  local stack; fake `OWNER_BOT_TOKEN` in `config.toml`, the owner row inserted by the
+  test), `e2e/owner/console.spec.js`
+  (UI, `owner` fixture, `/api/owner` in `fake-supabase.js`).
 
 ### Content, bookings and RLS
 
@@ -367,8 +414,9 @@ seed, kept in the repo because the content is no longer in git otherwise.
     migrates everything into salon 1, `slug = 'main'`; re-runnable) → every salon's
     bots in the `SALON_BOTS` secret (every further salon via `npm run add-master` or
     `supabase/add-salon.sql`) → the rest of the secrets: `REMINDERS_CRON_SECRET`,
-    `CLIENT_APP_URL` (+ optional `CLIENT_PRIVACY_URL`) → **two functions**: `supabase functions deploy
-    api --no-verify-jwt` (sign-in, client bot, invitations, master notifications, analytics) and `supabase functions
+    `CLIENT_APP_URL` (+ optional `CLIENT_PRIVACY_URL`; for the owner console
+    `OWNER_BOT_TOKEN`, owners as rows in `public.owners`) → **two functions**: `supabase functions deploy
+    api --no-verify-jwt` (sign-in, client bot, invitations, master notifications, analytics, owner console) and `supabase functions
     deploy send-reminders --no-verify-jwt` (kept separate: only pg_cron calls it) →
     in the dashboard turn off sign-ups, the Email provider and Anonymous sign-ins
     (neither needs any of them) → raise *Authentication → Rate Limits → token
@@ -678,7 +726,8 @@ so comparisons and request keys stay plain strings; the service step ticks into
   light card), and text on an `--accent` fill uses `--on-accent` (near-black in both
   themes — light text can't reach 4.5:1 on that magenta). Form fields stay ≥ 16px:
   zoom is allowed (no `user-scalable=no`), and iOS zooms the page on focus below that.
-- The palette is the app's own, not Telegram's: only safe-area comes from `--tg-*`.
+- The palette is the app's own, not Telegram's: only safe-area comes from `--tg-*`
+  (in the client and the cabinet; the owner console is the exception, see above).
   [src/theme.js](src/theme.js) sets `data-theme` on `<html>` from the client's
   `colorScheme` (system `prefers-color-scheme` in a browser), the header button
   overrides it into `localStorage`, and `syncChrome()` in `telegram.js` repaints the

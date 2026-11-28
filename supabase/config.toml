@@ -407,6 +407,10 @@ SALON_BOTS = '{"main":{"client":"111111:local-test-client-bot","cabinet":"222222
 REMINDERS_CRON_SECRET = "local-test-cron-secret"
 TELEGRAM_API_URL = "http://host.docker.internal:54399"
 CLIENT_APP_URL = "https://example.invalid/miniapp"
+# Консоль владельцев (api/owner): ненастоящий бот консоли, которым
+# e2e/integration/owner.spec.js подписывает initData. Владельца тест
+# заводит сам — строкой в public.owners.
+OWNER_BOT_TOKEN = "555555:local-test-owner-bot"
 
 # Сервер приложения — функция api (supabase/functions/api/index.ts): вход,
 # бот клиента, приглашения. Вход и Telegram приходят без JWT, поэтому

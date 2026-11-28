@@ -10,7 +10,9 @@
 //   POST /api/master-notify — уведомление мастеру о новой заявке
 //                       (master-notify.ts): мини-апп, JWT клиента;
 //   POST /api/analytics — вкладка «Аналитика» (analytics.ts): кабинет,
-//                       JWT мастера, считает _shared/analytics.js.
+//                       JWT мастера, считает _shared/analytics.js;
+//   POST /api/owner   — консоль владельцев мини-аппа (owner.ts): свой бот
+//                       (OWNER_BOT_TOKEN), initData + таблица public.owners.
 //
 // Напоминания — отдельная функция send-reminders: её зовёт pg_cron, и
 // деплой api её не задевает. Общее у них — _shared/server.ts.
@@ -30,6 +32,7 @@ import { handleAuth } from "./auth.ts";
 import { handleBot } from "./bot.ts";
 import { handleInvite } from "./invite.ts";
 import { handleMasterNotify } from "./master-notify.ts";
+import { handleOwner } from "./owner.ts";
 
 const ROUTES: Record<string, (req: Request) => Promise<Response>> = {
   auth: handleAuth,
@@ -37,6 +40,7 @@ const ROUTES: Record<string, (req: Request) => Promise<Response>> = {
   invite: handleInvite,
   "master-notify": handleMasterNotify,
   analytics: handleAnalytics,
+  owner: handleOwner,
 };
 
 Deno.serve(async (req) => {
