@@ -17,6 +17,7 @@
 
 import { analyticsReport, parseRange } from "../../supabase/functions/_shared/analytics.js";
 import { POLICY_VERSION } from "../../supabase/functions/_shared/consent.js";
+import { monthKeys, ownerReport } from "../../supabase/functions/_shared/owner.js";
 
 export const SUPABASE_URL = "https://e2e-project.supabase.invalid";
 export const ANON_KEY = "e2e-anon-key";
@@ -35,6 +36,70 @@ export const CLIENT = {
   firstName: "Анна",
   username: "anna_tg",
 };
+
+// Владелец мини-аппа — в списке владельцев консоли (state.owners).
+export const OWNER = {
+  id: "00000000-0000-4000-8000-000000000003",
+  telegramId: 3003,
+  firstName: "Владелец",
+  username: "owner_e2e",
+};
+
+/** Сегодня по часам машины (тесты идут с timezoneId Asia/Tbilisi). */
+export function localDay(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * Строки owner_overview() для консоли владельцев: три салона, месяцы —
+ * последние 12 до текущего. main растёт, beta просела, gamma — без
+ * мастера и без записей.
+ */
+export function ownerRows(day = localDay()) {
+  const keys = monthKeys(day);
+  const m = (i, f) => ({ month: keys[i], ...f });
+  return [
+    {
+      salon_id: 1,
+      slug: "main",
+      created_at: "2025-12-03T09:00:00+00:00",
+      master_name: "Владислава",
+      master_username: "vseees",
+      masters: [{ username: "vseees", first_name: "Владислава", last_name: "", last_login_at: new Date().toISOString() }],
+      client_count: 64,
+      last_booking_at: new Date().toISOString(),
+      months: [
+        m(8, { total: 40, confirmed: 38, visits: 38, cancelled_client: 2, from_client: 30, from_master: 10 }),
+        m(9, { total: 52, confirmed: 50, visits: 50, cancelled_master: 2, from_client: 40, from_master: 12 }),
+        m(10, { total: 100, confirmed: 96, visits: 96, cancelled_client: 4, from_client: 80, from_master: 20 }),
+        m(11, { total: 124, pending: 6, confirmed: 112, visits: 70, cancelled_client: 4, cancelled_master: 2, from_client: 100, from_master: 24 }),
+      ],
+    },
+    {
+      salon_id: 2,
+      slug: "beta",
+      created_at: "2026-03-10T09:00:00+00:00",
+      master_name: "Нино",
+      master_username: "nino_nails",
+      masters: [{ username: "nino_nails", first_name: "Нино", last_name: "Беридзе", last_login_at: null }],
+      client_count: 21,
+      last_booking_at: null,
+      months: [m(10, { total: 30, confirmed: 30, visits: 30 }), m(11, { total: 20, confirmed: 18, visits: 9, pending: 2 })],
+    },
+    {
+      salon_id: 3,
+      slug: "gamma",
+      created_at: "2026-11-01T09:00:00+00:00",
+      master_name: "",
+      master_username: "",
+      masters: [],
+      client_count: 0,
+      last_booking_at: null,
+      months: [],
+    },
+  ];
+}
 
 /** Поддельный initData для Telegram-пользователя — см. telegramStub(). */
 export const initDataFor = (telegramId) => `e2e:${telegramId}`;
@@ -245,6 +310,9 @@ export async function installFakeSupabase(page) {
     failBookingInsert: null,
     loseBookingInsertResponse: false,
     failAnalytics: null,
+    owners: new Set([OWNER.telegramId]),
+    ownerRows: ownerRows(),
+    failOwner: null,
     otherSalon: new Set(),
     unhandled: [],
     nextId: 100,
@@ -587,6 +655,22 @@ async function handle(route, state) {
     const b = bookings.find((x) => x.id === body.booking_id && x.user_id === requester(req));
     if (!b) return json(404, { error: "not_found" });
     return json(200, { sent: b.status === "new" && b.source === "client" });
+  }
+
+  // ─── Консоль владельцев (Edge Function api/owner) ─────────────
+  //  Как настоящая: только initData, владелец — из state.owners (у
+  //  настоящей — таблица public.owners), отчёт — тот же ownerReport
+  //  (_shared/owner.js) по state.ownerRows (строки owner_overview()).
+  //  "e2e:expired" — устаревший вход; failOwner — код отказа (500).
+  if (url.pathname === "/functions/v1/api/owner" && method === "POST") {
+    const body = req.postDataJSON() ?? {};
+    state.rpcs.push({ name: "api/owner", body });
+    if (body.initData === "e2e:expired") return json(401, { error: "expired" });
+    const tgId = Number(/^e2e:(\d+)$/.exec(body.initData ?? "")?.[1]);
+    if (!tgId) return json(401, { error: "invalid_init_data" });
+    if (!state.owners.has(tgId)) return json(403, { error: "forbidden" });
+    if (state.failOwner) return json(500, { error: state.failOwner });
+    return json(200, ownerReport({ rows: state.ownerRows, now: { day: localDay(), min: 600 } }));
   }
 
   // ─── «Аналитика» кабинета (Edge Function api/analytics) ─────────

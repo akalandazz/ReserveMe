@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+
+    <!-- viewport-fit=cover обязателен: без него env(safe-area-inset-*) = 0 -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+
+    <!-- Совпадает с --bg в src/owner/owner.css (без темы Telegram) -->
+    <meta name="theme-color" content="#efeff4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- SDK Telegram. Синхронно и ВЫШЕ модуля: window.Telegram есть уже на
+         первом рендере. Консоль владельцев открывается кнопкой меню своего
+         бота (OWNER_BOT_TOKEN), не ботом салона. -->
+    <script src="https://telegram.org/js/telegram-web-app.js?63"></script>
+
+    <title>Консоль владельца</title>
+  </head>
+
+  <body>
+    <div id="root"></div>
+
+    <script type="module" src="/src/owner/main.jsx"></script>
+  </body>
+</html>

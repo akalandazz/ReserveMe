@@ -14,7 +14,11 @@
 //   CLIENT_PRIVACY_URL         — необязательно: https-адрес privacy.html (bot);
 //   INITDATA_MAX_AGE_SECONDS   — необязательно, по умолчанию 3600 (auth);
 //   AUTH_EMAIL_DOMAIN          — необязательно, по умолчанию telegram.local (auth);
-//   TELEGRAM_API_URL           — необязательно (подмена Bot API для тестов).
+//   TELEGRAM_API_URL           — необязательно (подмена Bot API для тестов);
+//   OWNER_BOT_TOKEN            — бот консоли владельцев (owner): им одним
+//                                проверяется initData консоли, ни с одним
+//                                ботом салона совпадать не должен (сами
+//                                владельцы — в таблице public.owners).
 // SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY Supabase
 // подставляет сам.
 
@@ -45,6 +49,12 @@ const SALON_BOTS: Map<string, SalonBot> = parsed.bots;
 /** Боты салона из секрета SALON_BOTS или undefined — их там нет. */
 export function salonBots(slug: string): SalonBot | undefined {
   return SALON_BOTS.get(slug);
+}
+
+/** Есть ли этот токен у какого-нибудь салона (клиент или кабинет). */
+export function isSalonBotToken(token: string): boolean {
+  for (const b of SALON_BOTS.values()) if (b.client === token || b.cabinet === token) return true;
+  return false;
 }
 
 export const NO_SESSION = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };

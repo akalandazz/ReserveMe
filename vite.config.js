@@ -15,6 +15,8 @@ export default defineConfig({
         admin: resolve(import.meta.dirname, 'admin.html'),
         // Политика ПДн по постоянному адресу (@BotFather, кабинет).
         privacy: resolve(import.meta.dirname, 'privacy.html'),
+        // Консоль владельцев мини-аппа — свой бот, свой бандл (src/owner/).
+        owner: resolve(import.meta.dirname, 'owner.html'),
       },
     },
   },
