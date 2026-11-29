@@ -36,3 +36,9 @@ masters/*.json
 test-results
 playwright-report
 scripts/setup-client-bot.cmd
+
+# graphify: commit graph.json, GRAPH_REPORT.md, manifest.json; the rest is per machine
+graphify-out/cache/
+graphify-out/cost.json
+graphify-out/graph.html
+graphify-out/.graphify_*
