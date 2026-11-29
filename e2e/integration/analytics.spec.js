@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ENABLED, LOCAL_ONLY, admin, api, asRow, signIn, tgUser, wipeBookings } from "./support.js";
+import { ENABLED, LOCAL_ONLY, admin, api, asRow, seedBookings, signIn, tgUser, wipeBookings } from "./support.js";
 
 // «Аналитика» кабинета — настоящий маршрут api/analytics
 // (supabase/functions/api/analytics.ts): данные читаются от имени мастера
@@ -16,10 +16,8 @@ const analytics = (token, body) => api("/functions/v1/api/analytics", { method: 
 
 /** Строки bookings салона 1 от service role, мимо RPC. */
 async function seed(rows) {
-  const res = await admin("/rest/v1/bookings", {
-    method: "POST",
-    headers: { prefer: "return=representation" },
-    body: rows.map((r) => ({
+  const res = await seedBookings(
+    rows.map((r) => ({
       start_min: 600,
       duration: 30,
       price: 100,
@@ -29,8 +27,8 @@ async function seed(rows) {
       source: "master",
       salon_id: 1,
       ...r,
-    })),
-  });
+    }))
+  );
   expect(res.status, JSON.stringify(res.data)).toBe(201);
   return res.data;
 }

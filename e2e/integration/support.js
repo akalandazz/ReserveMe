@@ -83,6 +83,51 @@ export async function api(path, { method = "GET", token, body, key = IT.anon, he
 export const admin = (path, opts = {}) => api(path, { ...opts, key: IT.service, token: IT.service });
 
 /**
+ * Несколько строк в таблицу от service role одним запросом. PostgREST
+ * требует у пакета одинаковые ключи (иначе 400 PGRST102 «All object keys
+ * must match»); с ?columns= он берёт объединение ключей, а с
+ * Prefer: missing=default то, чего нет в строке, — default колонки, а не
+ * NULL. → { status, data }. prefer — ещё что-то в Prefer
+ * (например "return=representation").
+ */
+export function insertRows(table, rows, { prefer = "" } = {}) {
+  const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))].join(",");
+  return admin(`/rest/v1/${table}?columns=${columns}`, {
+    method: "POST",
+    headers: { prefer: ["missing=default", prefer].filter(Boolean).join(",") },
+    body: rows,
+  });
+}
+
+/**
+ * Готовые строки bookings от service role (статистика, отчёты) — мимо
+ * правил заявки. Строку с source = 'client' вставить так нельзя:
+ * guard_client_booking() (before insert) требует вошедшего через Telegram
+ * клиента. Поэтому она вставляется как 'master' и сразу получает
+ * source = 'client' обновлением — триггер только на insert.
+ * → { status, data: строки уже с нужным source }; status — insert'а (201)
+ * или первого неудачного шага.
+ */
+export async function seedBookings(rows) {
+  const res = await insertRows(
+    "bookings",
+    rows.map((r) => ({ ...r, source: "master" })),
+    { prefer: "return=representation" }
+  );
+  if (res.status !== 201) return res;
+  const ids = res.data.filter((_, i) => rows[i].source === "client").map((b) => b.id);
+  if (ids.length) {
+    const upd = await admin(`/rest/v1/bookings?id=in.(${ids.join(",")})`, {
+      method: "PATCH",
+      body: { source: "client" },
+    });
+    if (upd.status >= 300) return upd;
+    for (const b of res.data) if (ids.includes(b.id)) b.source = "client";
+  }
+  return res;
+}
+
+/**
  * Вход через Edge Function — с согласием на текущую редакцию политики ПДн,
  * как после «Согласен». body — дополнительные поля тела (их функция обязана
  * игнорировать); { consent: undefined } — вход без согласия.
