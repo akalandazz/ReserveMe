@@ -8,7 +8,10 @@
 //   npx supabase start -x studio,imgproxy,logflare,vector,realtime,storage-api,mailpit,postgres-meta,supavisor
 //   npx supabase status -o env      → API_URL, ANON_KEY, SERVICE_ROLE_KEY
 //   SUPABASE_IT_URL=… SUPABASE_IT_ANON_KEY=… SUPABASE_IT_SERVICE_KEY=… \
-//     npx playwright test --project=integration
+//     npx playwright test --project=integration --workers=1
+// Один воркер — обязательно: файлы делят одну базу (салоны, записи,
+// отключение салона в owner-salons.spec.js), а fullyParallel: false
+// упорядочивает тесты только внутри файла.
 // Без этих переменных тесты пропускаются.
 //
 // ⚠️ Только локальный стек: тесты удаляют все записи и клиентов.

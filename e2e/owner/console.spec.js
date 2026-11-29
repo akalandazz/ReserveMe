@@ -106,6 +106,166 @@ test.describe("карточка мастера", () => {
   });
 });
 
+test.describe("управление мастерами", () => {
+  const actions = (backend) => backend.rpcs.filter((r) => r.name === "api/owner" && r.body.action);
+
+  test("новый мастер: форма → карточка с тем, что ещё подключить", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: "Подключить мастера" }).click();
+    await expect(page.getByRole("heading", { name: "Новый мастер" })).toBeVisible();
+    const create = page.getByRole("button", { name: "Создать" });
+    await expect(create).toBeDisabled();
+
+    await page.getByLabel("Имя мастера").fill("Анна");
+    await page.getByLabel("Адрес").fill("Anna-Nails");
+    // Заглавные приводятся к строчным — адрес мини-аппа в нижнем регистре.
+    await expect(page.getByLabel("Адрес")).toHaveValue("anna-nails");
+    await page.getByLabel("Telegram id мастера").fill("777 123");
+    await create.click();
+
+    await expect(page.getByRole("heading", { name: "Анна" })).toBeVisible();
+    expect(actions(backend).at(-1).body).toMatchObject({
+      action: "create",
+      slug: "anna-nails",
+      masterName: "Анна",
+      masterTelegramId: 777123,
+    });
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup).toContainText("нет в SALON_BOTS");
+    await expect(setup).toContainText("выдастся при первом входе мастера в кабинет");
+    await expect(page.getByText("npm run add-master")).toBeVisible();
+    await expect(page.getByText(/\/admin\.html\?salon=anna-nails$/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    const row = page.getByRole("button", { name: /Анна/ });
+    await expect(row).toContainText("боты не подключены");
+    await expect(page.getByRole("list").first().getByRole("button")).toHaveCount(4);
+  });
+
+  test("занятый адрес — ошибка у формы, мастер не создан", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: "Подключить мастера" }).click();
+    await page.getByLabel("Имя мастера").fill("Ещё одна");
+    await page.getByLabel("Адрес").fill("beta");
+    await page.getByRole("button", { name: "Создать" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Такой адрес уже занят другим мастером.");
+    await expect(page.getByRole("heading", { name: "Новый мастер" })).toBeVisible();
+    expect(backend.ownerRows).toHaveLength(3);
+  });
+
+  test("отключить → в итоги не входит; включить — как было", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: /Нино/ }).click();
+    await page.getByRole("button", { name: "Отключить мастера" }).click();
+    await expect(page.getByRole("group", { name: "Отключить мастера" })).toContainText("Данные сохранятся");
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await expect(page.locator(".badge-off")).toHaveText("Отключён");
+    expect(actions(backend).at(-1).body).toMatchObject({ action: "disable", salonId: 2 });
+
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Нино/ })).toContainText("отключён");
+    // Без beta (20) — только main (118).
+    await expect(page.getByRole("region", { name: "Итоги месяца" })).toContainText("118");
+    await expect(page.getByRole("region", { name: "Итоги месяца" })).toContainText("1 откл.");
+
+    await page.getByRole("button", { name: /Нино/ }).click();
+    await page.getByRole("button", { name: "Включить мастера" }).click();
+    await expect(page.locator(".badge-off")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Отключить мастера" })).toBeVisible();
+  });
+
+  test("удалить навсегда — только отключённого и после ввода адреса", async ({ owner: { page, backend } }) => {
+    // Работающего удалить нельзя — кнопки нет.
+    await page.getByRole("button", { name: /Нино/ }).click();
+    await expect(page.getByRole("button", { name: /Удалить навсегда/ })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Отключить мастера" }).click();
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await page.getByRole("button", { name: "Удалить навсегда…" }).click();
+    const form = page.getByRole("form", { name: "Удалить навсегда" });
+    await expect(form).toContainText("21 клиентов");
+    const purge = form.getByRole("button", { name: "Удалить навсегда" });
+    await expect(purge).toBeDisabled();
+    await form.getByRole("textbox").fill("bet");
+    await expect(purge).toBeDisabled();
+    await form.getByRole("textbox").fill("beta");
+    await purge.click();
+
+    await expect(page.getByRole("heading", { name: "Мастера", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Нино/ })).toHaveCount(0);
+    expect(actions(backend).at(-1).body).toMatchObject({ action: "purge", salonId: 2, slug: "beta" });
+    // Боты beta остались в SALON_BOTS — консоль напоминает их убрать.
+    await expect(page.getByRole("note")).toContainText("«beta»");
+  });
+
+  test("основного мастера можно отключить, но не удалить", async ({ owner: { page } }) => {
+    await page.getByRole("button", { name: /Владислава/ }).click();
+    await page.getByRole("button", { name: "Отключить мастера" }).click();
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await expect(page.getByText("Основного мастера удалить нельзя — только отключить.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Удалить навсегда/ })).toHaveCount(0);
+  });
+
+  test("Telegram id мастера для салона без мастера", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: /gamma/ }).click();
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup).toContainText("Telegram id мастера не указан");
+    await setup.getByRole("button", { name: "Указать Telegram id" }).click();
+    await setup.getByLabel("Telegram id мастера").fill("4242");
+    await setup.getByRole("button", { name: "Сохранить" }).click();
+    await expect(setup).toContainText("выдастся при первом входе мастера в кабинет");
+    expect(actions(backend).at(-1).body).toMatchObject({ action: "set_master", salonId: 3, masterTelegramId: 4242 });
+  });
+
+  test("подключённый мастер — «Подключение» внизу, всё отмечено", async ({ owner: { page } }) => {
+    await page.getByRole("button", { name: /Владислава/ }).click();
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup).toContainText("есть в SALON_BOTS");
+    await expect(setup).toContainText("отдельный бот");
+    await expect(setup.locator(".mark.todo")).toHaveCount(0);
+  });
+
+  test("375px — «Новый мастер» и «Подключение» с длинными адресами без прокрутки вбок", async ({ owner: { page } }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await page.getByRole("button", { name: /gamma/ }).click();
+    await expect(page.getByRole("list", { name: "Подключение" })).toBeVisible();
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    await page.getByRole("button", { name: "Подключить мастера" }).click();
+    await expect(page.getByRole("heading", { name: "Новый мастер" })).toBeVisible();
+    expect(await overflow()).toBeLessThanOrEqual(0);
+  });
+
+  test("обновление, начатое до действия, не затирает его результат", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: /Нино/ }).click();
+    // Медленная сводка уходит до отключения и приходит после него.
+    backend.ownerOverviewDelay = 1500;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => backend.rpcs.filter((r) => r.name === "api/owner" && !r.body.action).length).toBe(2);
+    await page.getByRole("button", { name: "Отключить мастера" }).click();
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await expect(page.locator(".badge-off")).toHaveText("Отключён");
+    // Старая сводка (ещё «включён») пришла — и не применилась.
+    await page.waitForTimeout(1800);
+    await expect(page.locator(".badge-off")).toHaveText("Отключён");
+
+    // «Обновить» после действия — новый запрос, а не ожидание старого.
+    backend.ownerOverviewDelay = 0;
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    const before = backend.rpcs.length;
+    await page.getByRole("button", { name: "Обновить" }).click();
+    await expect.poll(() => backend.rpcs.length).toBeGreaterThan(before);
+    await expect(page.getByRole("button", { name: /Нино/ })).toContainText("отключён");
+  });
+
+  test("отказ сервера — текст под кнопками, состояние не меняется", async ({ owner: { page, backend } }) => {
+    backend.failOwnerAction = "not_found";
+    await page.getByRole("button", { name: /Нино/ }).click();
+    await page.getByRole("button", { name: "Отключить мастера" }).click();
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("Этого мастера уже нет — обновите список.");
+    await expect(page.locator(".badge-off")).toHaveCount(0);
+  });
+});
+
 test.describe("доступ и ошибки", () => {
   for (const [who, user] of [
     ["мастер", MASTER],

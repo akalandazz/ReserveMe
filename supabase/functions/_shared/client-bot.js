@@ -328,6 +328,24 @@ export function inviteAnswerReplies(intent, result, { appUrl = "" } = {}) {
 
 const COMMAND_SECTIONS = { book: "book", contacts: "contacts", privacy: "privacy" };
 
+/** Текст бота отключённого салона (консоль владельцев): без кнопок в приложение. */
+export const DISABLED_TEXT = "Запись через этого бота сейчас недоступна. Напишите мастеру напрямую.";
+
+/**
+ * Ответ бота отключённого салона на любой апдейт: личное сообщение —
+ * DISABLED_TEXT, кнопка — всплывающий DISABLED_TEXT. Приглашения тоже не
+ * принимаются. [{ method, body }], как botReplies.
+ */
+export function disabledReplies(update) {
+  const cq = update?.callback_query;
+  if (cq) {
+    return [{ method: "answerCallbackQuery", body: { callback_query_id: cq.id, text: DISABLED_TEXT, show_alert: true } }];
+  }
+  const msg = update?.message;
+  if (!msg?.chat || msg.chat.type !== "private" || msg.web_app_data) return [];
+  return [{ method: "sendMessage", body: { chat_id: msg.chat.id, text: DISABLED_TEXT } }];
+}
+
 /**
  * Что ответить на апдейт Telegram: [{ method, body }] — вызовы Bot API по
  * порядку, пустой массив — молчать. Пишем только в личный чат.

@@ -829,6 +829,241 @@ button.row:focus-visible {
   margin-top: 6px;
 }
 
+/* ─── Управление мастерами (manage.jsx) ──────────────────────── */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Строка-кнопка без аватара: «Подключить мастера», «Отключить мастера». */
+.row.action {
+  min-height: 50px;
+  padding-left: 16px;
+  gap: 10px;
+  color: var(--accent);
+  font-size: 16px;
+}
+
+.row.action.danger,
+.btn-small.danger {
+  color: var(--bad);
+}
+
+.row.action:disabled {
+  opacity: 0.55;
+}
+
+.group > .row.action + .row.action::before,
+.group > .row.action + .row::before,
+.group > .row + .row.action::before,
+.group > .row + .confirm::before,
+.group > .row.action + .confirm::before {
+  left: 16px;
+}
+
+.add-group {
+  margin-top: 10px;
+}
+
+li.is-off .row-title,
+li.is-off .avatar,
+li.is-off .row-num,
+li.is-off .spark {
+  opacity: 0.5;
+}
+
+.badge-off {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--bad);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.notice-block {
+  display: block;
+}
+
+/* Пункты «Подключения»: отметка слева, подпись переносится. */
+.row.check {
+  align-items: flex-start;
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+.row-sub.wrap {
+  white-space: normal;
+}
+
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mark.ok {
+  color: var(--good);
+}
+
+.mark.todo {
+  color: var(--bad);
+}
+
+.text-btn.inline {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.urls {
+  margin: 0;
+}
+
+.url {
+  padding: 11px 16px 12px;
+}
+
+.url + .url {
+  border-top: 0.5px solid var(--line);
+}
+
+.url dt {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.url dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* Формы. Поля ≥ 16px — иначе iOS увеличивает страницу при фокусе. */
+.form {
+  padding: 4px 0;
+}
+
+.field-row {
+  padding: 10px 16px 12px;
+}
+
+.field-row + .field-row {
+  border-top: 0.5px solid var(--line);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.field {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.field:focus-visible {
+  outline-offset: 0;
+  border-radius: 10px;
+}
+
+.field-hint {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.form-error {
+  margin: 10px 16px 0;
+  color: var(--bad);
+  font-size: 14px;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.inline-form .field {
+  flex: 1 1 140px;
+  width: auto;
+}
+
+.inline-form .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.btn-small {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.btn-small:disabled {
+  opacity: 0.55;
+}
+
+.confirm {
+  position: relative;
+  padding: 14px 16px;
+  font-size: 15px;
+}
+
+.confirm p {
+  margin-bottom: 12px;
+}
+
+.confirm .field {
+  margin-bottom: 12px;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manage-note {
+  color: var(--ink-2);
+  font-size: 14px;
+  min-height: 0;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-detail,
   .icon.spin {

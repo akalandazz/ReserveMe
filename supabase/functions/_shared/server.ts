@@ -51,6 +51,17 @@ export function salonBots(slug: string): SalonBot | undefined {
   return SALON_BOTS.get(slug);
 }
 
+/** Все slug из SALON_BOTS (консоль владельцев: записи без салона). */
+export function salonBotSlugs(): string[] {
+  return [...SALON_BOTS.keys()];
+}
+
+/** Что о ботах салона есть в SALON_BOTS — да/нет, без токенов (консоль владельцев). */
+export function salonBotFlags(slug: string) {
+  const b = SALON_BOTS.get(slug);
+  return b ? { client: Boolean(b.client), cabinet: Boolean(b.cabinet), webhook: Boolean(b.webhookSecret) } : undefined;
+}
+
 /** Есть ли этот токен у какого-нибудь салона (клиент или кабинет). */
 export function isSalonBotToken(token: string): boolean {
   for (const b of SALON_BOTS.values()) if (b.client === token || b.cabinet === token) return true;

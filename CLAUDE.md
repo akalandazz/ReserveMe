@@ -11,7 +11,7 @@ npm run preview  # serve the built dist/
 npm run lint     # oxlint (NOT eslint — config is .oxlintrc.json)
 npm run e2e      # Playwright, e2e/ — PW_CHANNEL=msedge to use an installed browser
 npx playwright test --project=unit         # initData signature validator, plain Node
-npx playwright test --project=integration  # real Edge Function + RLS, local Supabase (see below)
+npx playwright test --project=integration --workers=1  # real Edge Function + RLS, local Supabase (see below)
 ```
 
 All tests are Playwright, in three projects (`playwright.config.js`):
@@ -55,9 +55,9 @@ Two Telegram Mini Apps in one repo, one React 19 + Vite 8 codebase:
   Telegram Mini App / bot menu button. **Never import client screens into `src/admin/`
   or vice versa** — see "Two apps" below for what's shared and what isn't.
 - **The owner console** (`owner.html` → `src/owner/main.jsx` → `src/owner/OwnerApp.jsx`) —
-  a read-only overview for the **mini-app owners** (whoever runs this deployment and
-  connects masters), never for masters or clients. Its own bot, bundle and CSS; see
-  «The owner console» below.
+  an overview for the **mini-app owners** (whoever runs this deployment and connects
+  masters), never for masters or clients, plus connecting, disabling and deleting a
+  master (salon). Its own bot, bundle and CSS; see «The owner console» below.
 
 Supabase holds salon content (services, prices, working hours, address, the «Важная
 информация» blocks) so the master can edit it from the cabinet instead of editing code,
@@ -278,10 +278,15 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
 - Reminders: `claim_due_reminders()` returns `salon_id`; `send-reminders` sends each
   salon's rows with that salon's client bot (429 on one bot doesn't stall another).
   `/api/bot` webhooks are `…/api/bot?salon=<slug>` with that salon's secret.
-- A new salon: `npm run add-master -- masters/<name>.json` (`scripts/add-master.mjs`;
+- A new salon: «Подключить мастера» in the owner console (database part only), or
+  `npm run add-master -- masters/<name>.json` (`scripts/add-master.mjs`;
   config format in `masters/example.json`, parsing/validation in
-  `scripts/master-config.mjs`, unit-tested). Idempotent — re-run after the master's
-  first cabinet login to grant the role. Real configs hold bot tokens and are
+  `scripts/master-config.mjs`, unit-tested). Both create it through
+  `owner_create_salon()` and store `master.telegramId` as
+  `salons.master_telegram_id`, so the role is granted on the master's first cabinet
+  login (no re-run needed). `add-master` is idempotent and is still the way to put the
+  bots into `SALON_BOTS`. Disabling/deleting a salon — the console only (see «The
+  owner console»). Real configs hold bot tokens and are
   gitignored. Supabase never returns a secret's value, so the script keeps your copy of
   `SALON_BOTS` in `masters/salon-bots.json` (`--bots-file`; gitignored; must exist —
   `{}` for the first salon, a missing/empty file is refused so a fresh value can't
@@ -322,9 +327,45 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
   **Never** add client names, contacts or comments to it — that is a new 152-ФЗ
   purpose. [_shared/owner.js](supabase/functions/_shared/owner.js) (pure, unit-tested)
   parses the allowlist and fills the 12 months; «записи» in headline numbers = all
-  but cancelled. No revenue (not decided yet).
-- **UI** (`src/owner/`): Russian, list of masters sorted by this month → master card
-  (stats, 12-month stacked chart, month table, master accounts). Calls the route with a
+  but cancelled; disabled salons are listed but left out of `totals`. No revenue (not
+  decided yet). It also exposes `disabled_at` and two booleans `master_expected`/
+  `master_joined` — never the Telegram ids themselves.
+- **Actions** — the same route with `action` (`parseOwnerAction` in `_shared/owner.js`),
+  checked **after** the HMAC and `owners` gate; each is a `security definer`
+  `owner_*` function in `schema.sql` (service role only) that writes its own
+  `public.owner_actions` row (service-role only, no FK — it outlives a purge), and the
+  answer is the fresh overview plus `result`:
+  - `create { slug, masterName, masterTelegramId? }` → `owner_create_salon()`: salon +
+    default `settings` in one transaction (the defaults live **only** there now —
+    `add-salon.sql` and `add-master` call it too). 409 `slug_taken`.
+  - `set_master { salonId, masterTelegramId|null }` → `owner_set_master()`: stores
+    `salons.master_telegram_id`; the `profiles_grant_master` trigger (before insert/
+    update of `salon_id`) makes that id `'master'` on its first sign-in **to that
+    salon**, and an account already there gets the role at once. The only automatic
+    role grant; `/api/auth` itself still never writes `role`.
+  - `disable` / `enable { salonId }` → `owner_set_salon_disabled()`: `salons.disabled_at`.
+    `current_salon_id()` returns `null` for a disabled salon (through the definer
+    `salon_enabled()` — reading `salons` directly would recurse into its RLS), so every
+    policy/RPC goes dark at once, live sessions included; `/api/auth` answers 403
+    `salon_disabled` (after the HMAC), `/api/bot` answers everything with
+    `disabledReplies()` (`_shared/client-bot.js`), `claim_due_reminders()` skips it.
+    Nothing is deleted.
+  - `purge { salonId, slug }` → `owner_purge_salon()`: only a **disabled** salon (409
+    `not_disabled`), the slug typed again (400 `slug_mismatch`), never salon 1 (403
+    `protected` — `schema.sql` would reseed it). Deletes every row of the salon in every
+    salon table, `client_invites`, the `auth.users` of its profiles (profiles cascade)
+    and the salon; `consents` stay (keyed by Telegram id, like `delete_client`).
+  - **Bot tokens are not handled by the console** — they still go into `SALON_BOTS`
+    via `add-master` or the dashboard. The overview only reports, per salon, booleans
+    `bots: { client, cabinet, webhook }` (`salonBotFlags()` in `_shared/server.ts`) and
+    `orphanBots` (slugs in `SALON_BOTS` without a salon — left after a purge; a new
+    salon with that slug would inherit those bots, so the console asks to remove them).
+- **UI** (`src/owner/`): Russian, list of masters sorted by this month (disabled ones
+  last, dimmed) → master card (stats, 12-month stacked chart, month table, master
+  accounts), «Подключить мастера» → «Новый мастер» form. `manage.jsx` holds the form,
+  «Подключение» (bots ✓/✗, master role, the `?salon=` URLs for @BotFather — at the top
+  of the card until everything is connected) and «Управление» (disable with an inline
+  confirm, enable, purge only when disabled, behind retyping the slug). Calls the route with a
   plain `fetch` (`api.js`) — it does **not** import `src/supabase.js`, `src/telegram.js`
   or `src/theme.js` (those pull in salon content); `tg.js`/`theme.js` there are its own.
   BackButton wiring is the same three effects as `App.jsx`.
@@ -335,7 +376,8 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
   series are validated).
 - Tests: `e2e/unit/owner.spec.js`, `e2e/integration/owner.spec.js` (route + RLS on the
   local stack; fake `OWNER_BOT_TOKEN` in `config.toml`, the owner row inserted by the
-  test), `e2e/owner/console.spec.js`
+  test), `e2e/integration/owner-salons.spec.js` (the actions: create, role on first
+  login, disable/enable against live sessions, purge), `e2e/owner/console.spec.js`
   (UI, `owner` fixture, `/api/owner` in `fake-supabase.js`).
 
 ### Content, bookings and RLS
@@ -396,8 +438,10 @@ seed, kept in the repo because the content is no longer in git otherwise.
     `salon_id = current_salon_id()` (see «Salons» above) — never use it alone.
     `authenticated` has **no** write privilege on `profiles` at all (revoked; select own
     only) — nobody can promote themselves, and the client never writes `profiles`.
-  - **The master's role is granted by hand**: she opens the cabinet once from Telegram
-    (gets her row as `'user'`, sees «Нет доступа»), then
+  - **The master's role**: if the owner gave her Telegram id (console or `add-master`
+    → `salons.master_telegram_id`), the `profiles_grant_master` trigger grants it on
+    her first sign-in to that salon. Otherwise **by hand**: she opens the cabinet once
+    from Telegram (gets her row as `'user'`, sees «Нет доступа»), then
     `update profiles set role = 'master' where telegram_id = <id> and salon_id = <salon>`
     in the SQL editor (snippet above `is_master()` in `schema.sql`, or `npm run
     add-master`, which checks the same). **Always** with `salon_id`, salon 1 included:

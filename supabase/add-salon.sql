@@ -1,7 +1,8 @@
 -- ═══════════════════════════════════════════════════════════════
 --  Новый салон (мастер) — выполняется руками в SQL Editor, после
---  supabase/schema.sql. Подставьте значения в input и выполните целиком:
---  салон и строка настроек появятся в одной транзакции.
+--  supabase/schema.sql. Подставьте значения и выполните: салон и строка
+--  настроек появятся в одной транзакции (owner_create_salon в schema.sql —
+--  та же функция, что у кнопки «+ Мастер» консоли владельцев).
 --  (То же и больше — npm run add-master, см. scripts/add-master.mjs.)
 --
 --  Перед этим в @BotFather у мастера — свой бот клиента (и, если нужен,
@@ -20,8 +21,9 @@
 --  Формат и проверки — supabase/functions/_shared/salon-bots.js.
 --
 --  Потом:
---    1. Мастер открывает кабинет своим ботом (увидит «Нет доступа») —
---       так появится её аккаунт в ЭТОМ салоне; затем роль:
+--    1. Мастер открывает кабинет своим ботом. С Telegram id мастера
+--       (третий аргумент ниже) роль выдаётся сама при этом входе; без
+--       него она увидит «Нет доступа» — тогда роль руками:
 --         update public.profiles set role = 'master'
 --          where telegram_id = <Telegram id мастера> and salon_id = <id салона>;
 --    2. Вебхук бота клиента: CLIENT_BOT_SALON=<slug> с токеном и секретом
@@ -29,32 +31,10 @@
 --    3. Услуги, адрес и график мастер заводит в кабинете.
 -- ═══════════════════════════════════════════════════════════════
 
-begin;
-
-with input as (
-  select
-    'salon-slug'::text  as slug,         -- a–z 0–9 -, 2–32 символа
-    'Имя мастера'::text as master_name
-), salon as (
-  insert into public.salons (id, slug)
-  select coalesce((select max(id) from public.salons), 0) + 1, slug from input
-  returning id
-)
-insert into public.settings (salon_id, master_name, working_hours, time_of_day)
-select salon.id, input.master_name,
-  '{"0": null,
-    "1": {"from": "10:00", "to": "19:00"},
-    "2": {"from": "10:00", "to": "19:00"},
-    "3": {"from": "10:00", "to": "19:00"},
-    "4": {"from": "10:00", "to": "19:00"},
-    "5": {"from": "10:00", "to": "19:00"},
-    "6": null}'::jsonb,
-  '[{"id": "morning",   "label": "Утро (10:00–13:00)"},
-    {"id": "afternoon", "label": "День (13:00–17:00)"},
-    {"id": "evening",   "label": "Вечер (17:00–20:00)"},
-    {"id": "any",       "label": "Любое время"}]'::jsonb
-from salon, input;
+select public.owner_create_salon(
+  'salon-slug',   -- a–z 0–9 -, 2–32 символа
+  'Имя мастера',  -- 1–40 символов
+  null            -- Telegram id мастера (у @userinfobot) или null
+) as salon_id;
 
 select id, slug from public.salons order by id;
-
-commit;
