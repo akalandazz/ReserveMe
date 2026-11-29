@@ -3207,7 +3207,8 @@ declare
   nb    integer;
   nc    integer;
   na    integer;
-  users uuid[];
+  -- Не «users»: в delete from auth.users совпало бы с именем таблицы.
+  uids  uuid[];
 begin
   select * into s from public.salons where id = p_id for update;
   if not found then
@@ -3223,7 +3224,7 @@ begin
     raise exception 'slug не совпал' using errcode = '22000';
   end if;
 
-  select coalesce(array_agg(p.id), '{}') into users from public.profiles p where p.salon_id = s.id;
+  select coalesce(array_agg(p.id), '{}') into uids from public.profiles p where p.salon_id = s.id;
 
   delete from public.bookings        where salon_id = s.id;
   get diagnostics nb = row_count;
@@ -3237,7 +3238,7 @@ begin
   delete from public.info_blocks     where salon_id = s.id;
   delete from public.services        where salon_id = s.id;
   delete from public.settings        where salon_id = s.id;
-  delete from auth.users             where id = any (users);
+  delete from auth.users u           where u.id = any (uids);
   get diagnostics na = row_count;
   -- Аккаунт без auth.users не бывает (каскад), но на всякий случай.
   delete from public.profiles        where salon_id = s.id;
