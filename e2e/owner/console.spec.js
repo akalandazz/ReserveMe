@@ -234,6 +234,28 @@ test.describe("управление мастерами", () => {
     expect(await overflow()).toBeLessThanOrEqual(0);
   });
 
+  test("обновление, начатое до действия, не затирает его результат", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: /Нино/ }).click();
+    // Медленная сводка уходит до отключения и приходит после него.
+    backend.ownerOverviewDelay = 1500;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => backend.rpcs.filter((r) => r.name === "api/owner" && !r.body.action).length).toBe(2);
+    await page.getByRole("button", { name: "Отключить мастера" }).click();
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await expect(page.locator(".badge-off")).toHaveText("Отключён");
+    // Старая сводка (ещё «включён») пришла — и не применилась.
+    await page.waitForTimeout(1800);
+    await expect(page.locator(".badge-off")).toHaveText("Отключён");
+
+    // «Обновить» после действия — новый запрос, а не ожидание старого.
+    backend.ownerOverviewDelay = 0;
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    const before = backend.rpcs.length;
+    await page.getByRole("button", { name: "Обновить" }).click();
+    await expect.poll(() => backend.rpcs.length).toBeGreaterThan(before);
+    await expect(page.getByRole("button", { name: /Нино/ })).toContainText("отключён");
+  });
+
   test("отказ сервера — текст под кнопками, состояние не меняется", async ({ owner: { page, backend } }) => {
     backend.failOwnerAction = "not_found";
     await page.getByRole("button", { name: /Нино/ }).click();

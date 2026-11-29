@@ -445,6 +445,18 @@ insert into public.salons (id, slug) values (1, 'main') on conflict (id) do noth
 --    напоминаний нет. Данные целы; «Включить» возвращает всё как было.
 --  master_telegram_id — кому дать роль мастера: при первом входе этого
 --    Telegram id в ЭТОТ салон (profiles_grant_master) — без ручного SQL.
+-- id новых салонов — из последовательности, а не max(id) + 1: id удалённого
+-- салона (owner_purge_salon) не достаётся следующему. Иначе вход, начатый
+-- до удаления (api/auth держит id салона между проверкой подписи и записью
+-- профиля), попал бы в чужой салон, подписанный не его ботом. Только вперёд:
+-- повторный прогон схемы не откатывает её ниже max(id) и выданных значений.
+create sequence if not exists public.salons_id_seq as smallint minvalue 1;
+select setval('public.salons_id_seq', greatest(
+  (select coalesce(max(id), 1) from public.salons),
+  (select case when is_called then last_value else 1 end from public.salons_id_seq)
+));
+revoke all on sequence public.salons_id_seq from public, anon, authenticated;
+
 alter table public.salons add column if not exists disabled_at timestamptz;
 alter table public.salons add column if not exists master_telegram_id bigint;
 alter table public.salons drop constraint if exists salons_master_telegram_id_check;
@@ -3041,11 +3053,23 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  want bigint;
 begin
-  if new.role = 'user' and exists (
-    select 1 from public.salons s
-     where s.id = new.salon_id and s.master_telegram_id = new.telegram_id
-  ) then
+  if new.role <> 'user' then
+    return new;
+  end if;
+  -- for share по id, а не по совпадению telegram_id: незакоммиченный
+  -- owner_set_master держит строку салона — ждём его и читаем уже новое
+  -- значение. С условием на master_telegram_id в where строка со старым
+  -- значением (null) не попала бы под блокировку вовсе, и вход прошёл бы
+  -- мимо: owner_set_master свой update profiles сделал до этого insert,
+  -- а триггер больше не сработал бы — роль потерялась бы.
+  select s.master_telegram_id into want
+    from public.salons s
+   where s.id = new.salon_id
+     for share;
+  if want = new.telegram_id then
     new.role := 'master';
   end if;
   return new;
@@ -3060,6 +3084,7 @@ create trigger profiles_grant_master
 -- ─── owner_create_salon(): новый салон с настройками по умолчанию ──
 --  Салон и строка settings (график пн–пт 10–19 — тот же, что
 --  DEFAULT_WORKING_HOURS в scripts/master-config.mjs) одной транзакцией.
+--  id — из salons_id_seq: id удалённого салона не повторяется.
 --  Токены ботов сюда не попадают — они в секрете SALON_BOTS (add-master
 --  или Dashboard). Занятый slug — 23505. → id салона.
 create or replace function public.owner_create_salon(
@@ -3088,9 +3113,13 @@ begin
     raise exception 'Telegram id: положительное число' using errcode = '22023';
   end if;
 
-  -- id = max + 1: два одновременных создания не возьмут один id.
-  lock table public.salons in share row exclusive mode;
-  select coalesce(max(s.id), 0) + 1 into sid from public.salons s;
+  -- id — из salons_id_seq (см. блок «Салоны»): никогда не повторяется,
+  -- в том числе после удаления салона. id, вставленные мимо неё (тесты,
+  -- SQL Editor), пропускаем — последовательность только идёт вперёд.
+  loop
+    sid := nextval('public.salons_id_seq');
+    exit when not exists (select 1 from public.salons s where s.id = sid);
+  end loop;
   insert into public.salons (id, slug, master_telegram_id)
   values (sid, p_slug, p_master_telegram_id);
   insert into public.settings (salon_id, master_name, working_hours, time_of_day)
@@ -3243,6 +3272,9 @@ begin
   -- Аккаунт без auth.users не бывает (каскад), но на всякий случай.
   delete from public.profiles        where salon_id = s.id;
   delete from public.salons          where id = s.id;
+  -- id, вставленный мимо последовательности, тоже больше не выдаём.
+  perform setval('public.salons_id_seq',
+                 greatest(s.id, (select last_value from public.salons_id_seq)));
 
   insert into public.owner_actions (telegram_id, action, salon_id, slug, details)
   values (p_by, 'purge', s.id, s.slug,

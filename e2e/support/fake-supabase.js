@@ -321,6 +321,7 @@ export async function installFakeSupabase(page) {
     ownerActions: [],
     failOwner: null,
     failOwnerAction: null,
+    ownerOverviewDelay: 0,
     otherSalon: new Set(),
     unhandled: [],
     nextId: 100,
@@ -723,8 +724,14 @@ async function handle(route, state) {
       }
       state.ownerActions.push({ telegramId: tgId, ...a });
     }
+    // Медленная сводка (гонка «Обновить» и действия): отчёт — по строкам на
+    // момент запроса, ответ — через ownerOverviewDelay мс.
+    const rowsNow = structuredClone(state.ownerRows);
+    if (a.action === "overview" && state.ownerOverviewDelay) {
+      await new Promise((r) => setTimeout(r, state.ownerOverviewDelay));
+    }
     const report = ownerReport({
-      rows: state.ownerRows,
+      rows: rowsNow,
       now: { day: localDay(), min: 600 },
       bots: (slug) => state.ownerBots[slug],
       botSlugs: Object.keys(state.ownerBots),

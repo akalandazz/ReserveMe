@@ -11,7 +11,7 @@ npm run preview  # serve the built dist/
 npm run lint     # oxlint (NOT eslint — config is .oxlintrc.json)
 npm run e2e      # Playwright, e2e/ — PW_CHANNEL=msedge to use an installed browser
 npx playwright test --project=unit         # initData signature validator, plain Node
-npx playwright test --project=integration  # real Edge Function + RLS, local Supabase (see below)
+npx playwright test --project=integration --workers=1  # real Edge Function + RLS, local Supabase (see below)
 ```
 
 All tests are Playwright, in three projects (`playwright.config.js`):

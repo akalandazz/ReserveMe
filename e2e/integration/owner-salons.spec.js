@@ -224,14 +224,22 @@ test.describe("purge", () => {
     expect((await act("purge", { salonId: id, slug: `${slug}x` })).data).toEqual({ error: "slug_mismatch" });
     expect((await admin(`/rest/v1/salons?id=eq.${id}&select=id`)).data).toHaveLength(1);
 
-    await act("disable", { salonId: 1 });
-    try {
-      const res = await act("purge", { salonId: 1, slug: "main" });
-      expect(res.status).toBe(403);
-      expect(res.data).toEqual({ error: "protected" });
-    } finally {
-      await act("enable", { salonId: 1 });
-    }
+    // Салон 1 owner_purge_salon отклоняет раньше, чем смотрит на «отключён»,
+    // — отключать его для проверки не нужно. И нельзя: вход в салон 1 из
+    // других файлов в это время получил бы 403 salon_disabled.
+    const res = await act("purge", { salonId: 1, slug: "main" });
+    expect(res.status).toBe(403);
+    expect(res.data).toEqual({ error: "protected" });
+    expect((await admin("/rest/v1/salons?id=eq.1&select=id")).data).toEqual([{ id: 1 }]);
+  });
+
+  test("id удалённого салона следующему не достаётся", async () => {
+    const first = freshSlug("idre");
+    const id = (await act("create", { slug: first, masterName: "Первый" })).data.result.salonId;
+    await act("disable", { salonId: id });
+    expect((await act("purge", { salonId: id, slug: first })).status).toBe(200);
+    const next = (await act("create", { slug: freshSlug("idre"), masterName: "Второй" })).data.result.salonId;
+    expect(next).toBeGreaterThan(id);
   });
 
   test("удаляет всё салона, включая аккаунты; соседей не трогает", async () => {

@@ -42,15 +42,23 @@ export default function OwnerApp() {
   const [openId, setOpenId] = useState(null);
   const [creating, setCreating] = useState(false);
   const inflight = useRef(null);
+  // Поколение данных: +1 после каждого удачного действия. Обновление,
+  // начатое раньше, приносит сводку старше ответа действия — её не ставим
+  // (иначе отключённый мастер на миг снова «включён», новый — пропадает).
+  const generation = useRef(0);
   const listScroll = useRef(0);
 
   const load = useCallback(() => {
-    if (inflight.current) return inflight.current;
+    // Общий запрос — только того же поколения: после действия «Обновить»
+    // идёт заново, а не ждёт ответа, начатого до него.
+    if (inflight.current?.gen === generation.current) return inflight.current.promise;
     const data = initData();
     if (!data) return Promise.resolve();
+    const gen = generation.current;
     setBusy(true);
-    inflight.current = fetchOverview(data)
+    const promise = fetchOverview(data)
       .then((res) => {
+        if (gen !== generation.current) return;
         setState((prev) => {
           if (res.ok) return { status: "ready", data: res.data, code: null, at: new Date(), stale: false };
           // Не удалось обновить, но прошлый ответ есть — показываем его с пометкой.
@@ -59,10 +67,13 @@ export default function OwnerApp() {
         });
       })
       .finally(() => {
+        // Чужой (более новый) запрос не трогаем.
+        if (inflight.current?.promise !== promise) return;
         inflight.current = null;
         setBusy(false);
       });
-    return inflight.current;
+    inflight.current = { gen, promise };
+    return promise;
   }, []);
 
   useEffect(() => {
@@ -86,6 +97,8 @@ export default function OwnerApp() {
     if (!data) return { ok: false, code: "no_telegram" };
     const res = await ownerAction(data, action, payload);
     if (!res.ok) return res;
+    // До публикации: ответы обновлений, начатых раньше, теперь отбрасываются.
+    generation.current += 1;
     setState({ status: "ready", data: res.data, code: null, at: new Date(), stale: false });
     if (action === "create") {
       setCreating(false);
