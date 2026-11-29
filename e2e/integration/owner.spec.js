@@ -7,6 +7,7 @@ import {
   admin,
   api,
   rpc,
+  seedBookings,
   signIn,
   signInitData,
   tgUser,
@@ -61,12 +62,14 @@ test.beforeAll(async () => {
   await setup("/rest/v1/settings", { salon_id: BETA.id, master_name: "Бета", reminder_hours: 24, ...one });
   await setup("/rest/v1/services", { salon_id: BETA.id, id: "manicure", name: "Маникюр беты", price: 777, duration: 60 });
 
-  const u = tgUser("OwnerBetaMaster");
+  // Логин — без Telegram id (tgUser вписывает id в username): ниже проверяем,
+  // что id мастеров не уходит наружу, а логин консоль показывает законно.
+  const u = { ...tgUser("OwnerBetaMaster"), username: `obm_${Math.random().toString(36).slice(2, 8)}` };
   await signIn(u, { token: BETA_CABINET_BOT, salon: BETA.slug });
   await admin(`/rest/v1/profiles?telegram_id=eq.${u.id}`, { method: "PATCH", body: { role: "master" } });
   M2 = await signIn(u, { token: BETA_CABINET_BOT, salon: BETA.slug });
 
-  // Строки — от service role, мимо триггеров заявки клиента.
+  // Строки — от service role, мимо триггеров заявки клиента (seedBookings).
   const { cur, prev } = tbilisiMonths();
   const b = (salon_id, day, fields = {}) => ({
     salon_id,
@@ -80,9 +83,7 @@ test.beforeAll(async () => {
     source: "master",
     ...fields,
   });
-  const res = await admin("/rest/v1/bookings", {
-    method: "POST",
-    body: [
+  const res = await seedBookings([
       // Салон 1: в прошлом месяце 3 визита и отмена клиента; в этом — 1 заявка клиента.
       b(1, `${prev}-10`),
       b(1, `${prev}-11`),
@@ -95,8 +96,7 @@ test.beforeAll(async () => {
       b(BETA.id, `${cur}-01`, { start_min: 840, status: "cancelled", cancelled_by: "master" }),
       // Старше окна в 12 месяцев — не в счёт.
       b(BETA.id, "2019-05-05"),
-    ],
-  });
+  ]);
   expect(res.status, JSON.stringify(res.data)).toBe(201);
 });
 

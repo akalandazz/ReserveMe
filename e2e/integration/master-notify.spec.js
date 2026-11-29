@@ -24,7 +24,7 @@ test.skip(!ENABLED, "нет SUPABASE_IT_* — локальный Supabase не �
 test.skip(ENABLED && !LOCAL_ONLY, "SUPABASE_IT_URL должен указывать на локальный стек");
 
 const BOT_PORT = 54399;
-const DAY = workdays()[0];
+const DAYS = workdays();
 
 let M, A, B; // мастер салона 1 и два клиента
 let server;
@@ -35,17 +35,22 @@ const sentTo = (chatId) => calls.filter((c) => c.body.chat_id === chatId);
 const notify = (bookingId, token) =>
   api("/functions/v1/api/master-notify", { method: "POST", token, body: { booking_id: bookingId } });
 
-let start = 600;
+// Окошки 10:00, 12:00, 14:00, 16:00 — все внутри графика пн–пт 10–19 с
+// запасом под длительность услуги; пятая заявка — уже на следующий
+// рабочий день. Раньше старт рос на 2 часа без конца, и пятая заявка
+// (18:00 + услуга) выходила за конец дня: «Такого времени нет в расписании».
+const STARTS = [600, 720, 840, 960];
+let n = 0;
 /** Заявка клиента, как её шлёт createBooking() — каждый раз новое окошко. */
 async function request(who, fields = {}) {
   const res = await insertBooking(who.token, {
-    day: DAY,
-    start_min: start,
+    day: DAYS[Math.floor(n / STARTS.length)],
+    start_min: STARTS[n % STARTS.length],
     services: [{ id: "manicure" }],
     comment: "приду с подругой",
     ...fields,
   });
-  start += 120;
+  n += 1;
   expect(res.status, JSON.stringify(res.data)).toBe(201);
   return asRow(res);
 }
@@ -75,6 +80,9 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  // Edge runtime держит keep-alive соединения со стабом: без
+  // closeAllConnections() close() ждёт их до таймаута хука (30 с).
+  server?.closeAllConnections();
   await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
 });
 
