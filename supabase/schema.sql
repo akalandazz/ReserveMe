@@ -438,6 +438,19 @@ create table if not exists public.salons (
 -- Все данные, что были в базе до салонов, — салон 1.
 insert into public.salons (id, slug) values (1, 'main') on conflict (id) do nothing;
 
+-- Консоль владельцев (owner_* ниже) — подключить, отключить, удалить салон.
+--  disabled_at — салон отключён: current_salon_id() его не видит (все
+--    политики и RPC — пусто/403, уже выданные сессии тоже), api/auth не
+--    пускает (403 salon_disabled), бот отвечает «запись недоступна»,
+--    напоминаний нет. Данные целы; «Включить» возвращает всё как было.
+--  master_telegram_id — кому дать роль мастера: при первом входе этого
+--    Telegram id в ЭТОТ салон (profiles_grant_master) — без ручного SQL.
+alter table public.salons add column if not exists disabled_at timestamptz;
+alter table public.salons add column if not exists master_telegram_id bigint;
+alter table public.salons drop constraint if exists salons_master_telegram_id_check;
+alter table public.salons add constraint salons_master_telegram_id_check
+  check (master_telegram_id is null or master_telegram_id > 0);
+
 -- Боты салона (токены ботов клиента и кабинета, secret_token вебхука) —
 -- не в базе, а в секрете функций SALON_BOTS: JSON по slug салона
 -- (supabase/functions/_shared/salon-bots.js). Так токены не попадают ни в
@@ -467,10 +480,29 @@ drop table if exists public.salon_bots;
 alter table public.salons     enable row level security;
 revoke insert, update, delete, truncate on public.salons from anon, authenticated;
 
+-- ─── salon_enabled(): салон есть и не отключён ───────────────────
+--  security definer: current_salon_id() — invoker, а политика salons
+--  сама зовёт current_salon_id() — прямое чтение salons оттуда ушло бы
+--  в рекурсию RLS. Отдаёт только да/нет.
+create or replace function public.salon_enabled(p_id smallint)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.salons s where s.id = p_id and s.disabled_at is null)
+$$;
+
+revoke all on function public.salon_enabled(smallint) from public, anon;
+grant execute on function public.salon_enabled(smallint) to authenticated;
+
 -- ─── current_salon_id(): салон вошедшего ─────────────────────────
 --  null — аноним, анонимный вход Supabase или аккаунт не из Telegram
 --  (то же правило, что у is_telegram_user() ниже). null не равен ничему,
 --  так что такой вызывающий не видит ни одной строки ни одного салона.
+--  null и у аккаунта ОТКЛЮЧЁННОГО салона (salons.disabled_at): так
+--  отключение действует сразу, в том числе на уже выданные сессии.
 --  plpgsql, а не sql: тело разбирается при вызове, а не при создании, —
 --  jwt_telegram_id() объявлена ниже, а функция нужна уже здесь, как
 --  default колонок. В политиках — (select public.current_salon_id()):
@@ -494,6 +526,9 @@ begin
     from public.profiles p
    where p.id = auth.uid()
      and p.telegram_id = public.jwt_telegram_id();
+  if sid is null or not public.salon_enabled(sid) then
+    return null;
+  end if;
   return sid;
 end
 $$;
@@ -1574,6 +1609,8 @@ begin
       from public.bookings b
       join public.profiles p on p.id = b.user_id
       join public.settings st on st.salon_id = b.salon_id
+      -- Отключённый салон (консоль владельцев) не напоминает.
+      join public.salons sa on sa.id = b.salon_id and sa.disabled_at is null
      where b.status = 'ok'
        and b.reminded_at is null
        and st.reminder_hours > 0
@@ -2889,6 +2926,9 @@ create table if not exists public.owners (
 alter table public.owners enable row level security;
 revoke all on public.owners from anon, authenticated;
 
+-- drop: состав колонок ответа сменился (disabled_at, master_*), а create
+-- or replace тип ответа не меняет.
+drop function if exists public.owner_overview(integer);
 create or replace function public.owner_overview(p_months integer default 12)
 returns table (
   salon_id        smallint,
@@ -2899,7 +2939,12 @@ returns table (
   masters         jsonb,
   client_count    integer,
   last_booking_at timestamptz,
-  months          jsonb
+  months          jsonb,
+  disabled_at     timestamptz,
+  -- Владелец указал Telegram id мастера / этот id уже вошёл мастером.
+  -- Сам id наружу не уходит.
+  master_expected boolean,
+  master_joined   boolean
 )
 language sql
 stable
@@ -2952,7 +2997,12 @@ as $$
                   order by a.month)
              from agg a
             where a.salon_id = s.id
-         ), '[]'::jsonb)
+         ), '[]'::jsonb),
+         s.disabled_at,
+         s.master_telegram_id is not null,
+         exists (select 1 from public.profiles p
+                  where p.salon_id = s.id and p.role = 'master'
+                    and p.telegram_id = s.master_telegram_id)
     from public.salons s
     left join public.settings st on st.salon_id = s.id
    order by s.id
@@ -2960,6 +3010,254 @@ $$;
 
 revoke all on function public.owner_overview(integer) from public, anon, authenticated;
 grant execute on function public.owner_overview(integer) to service_role;
+
+-- ─── Журнал действий владельцев ─────────────────────────────────
+--  Кто и когда подключил, отключил, включил, удалил салон. Пишут сами
+--  owner_* в той же транзакции, что и действие. telegram_id null —
+--  не консоль (npm run add-master, SQL Editor). salon_id без внешнего
+--  ключа: строка переживает удаление салона. Только service role.
+create table if not exists public.owner_actions (
+  id          bigint generated always as identity primary key,
+  telegram_id bigint,
+  action      text not null check (action in ('create', 'set_master', 'disable', 'enable', 'purge')),
+  salon_id    smallint not null,
+  slug        text not null,
+  details     jsonb not null default '{}'::jsonb,
+  at          timestamptz not null default now()
+);
+alter table public.owner_actions enable row level security;
+revoke all on public.owner_actions from anon, authenticated;
+
+-- ─── profiles_grant_master(): роль мастера при первом входе ───────
+--  Владелец (или add-master) записал salons.master_telegram_id — этот
+--  Telegram id, войдя в ЭТОТ салон, сразу получает 'master'. Салон
+--  аккаунта ставит только api/auth после проверки подписи ботом салона,
+--  так что роль не уйдёт ни в другой салон, ни к тому, кто id подделал.
+--  before: profiles_claim_invites (after) видит уже 'master' и карточку
+--  клиента мастеру не привязывает.
+create or replace function public.profiles_grant_master()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.role = 'user' and exists (
+    select 1 from public.salons s
+     where s.id = new.salon_id and s.master_telegram_id = new.telegram_id
+  ) then
+    new.role := 'master';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists profiles_grant_master on public.profiles;
+create trigger profiles_grant_master
+  before insert or update of salon_id on public.profiles
+  for each row execute function public.profiles_grant_master();
+
+-- ─── owner_create_salon(): новый салон с настройками по умолчанию ──
+--  Салон и строка settings (график пн–пт 10–19 — тот же, что
+--  DEFAULT_WORKING_HOURS в scripts/master-config.mjs) одной транзакцией.
+--  Токены ботов сюда не попадают — они в секрете SALON_BOTS (add-master
+--  или Dashboard). Занятый slug — 23505. → id салона.
+create or replace function public.owner_create_salon(
+  p_slug               text,
+  p_master_name        text,
+  p_master_telegram_id bigint default null,
+  p_by                 bigint default null
+)
+returns smallint
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  sid  smallint;
+  name text := btrim(coalesce(p_master_name, ''));
+begin
+  if coalesce(p_slug, '') !~ '^[a-z0-9][a-z0-9-]{1,31}$' then
+    raise exception 'slug: a–z 0–9 -, 2–32 символа' using errcode = '22023';
+  end if;
+  if length(name) not between 1 and 40 then
+    raise exception 'имя мастера: от 1 до 40 символов' using errcode = '22023';
+  end if;
+  if p_master_telegram_id is not null and p_master_telegram_id <= 0 then
+    raise exception 'Telegram id: положительное число' using errcode = '22023';
+  end if;
+
+  -- id = max + 1: два одновременных создания не возьмут один id.
+  lock table public.salons in share row exclusive mode;
+  select coalesce(max(s.id), 0) + 1 into sid from public.salons s;
+  insert into public.salons (id, slug, master_telegram_id)
+  values (sid, p_slug, p_master_telegram_id);
+  insert into public.settings (salon_id, master_name, working_hours, time_of_day)
+  values (sid, name,
+    '{"0": null,
+      "1": {"from": "10:00", "to": "19:00"},
+      "2": {"from": "10:00", "to": "19:00"},
+      "3": {"from": "10:00", "to": "19:00"},
+      "4": {"from": "10:00", "to": "19:00"},
+      "5": {"from": "10:00", "to": "19:00"},
+      "6": null}'::jsonb,
+    '[{"id": "morning",   "label": "Утро (10:00–13:00)"},
+      {"id": "afternoon", "label": "День (13:00–17:00)"},
+      {"id": "evening",   "label": "Вечер (17:00–20:00)"},
+      {"id": "any",       "label": "Любое время"}]'::jsonb);
+
+  insert into public.owner_actions (telegram_id, action, salon_id, slug)
+  values (p_by, 'create', sid, p_slug);
+  return sid;
+end
+$$;
+
+-- ─── owner_set_master(): чей Telegram id станет мастером салона ────
+--  Если этот id уже вошёл в салон — роль сразу; иначе при первом входе
+--  (profiles_grant_master). null — снять ожидание (выданную роль не
+--  трогает). Нет салона — false.
+create or replace function public.owner_set_master(
+  p_id                 smallint,
+  p_master_telegram_id bigint,
+  p_by                 bigint default null
+)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  s public.salons;
+begin
+  if p_master_telegram_id is not null and p_master_telegram_id <= 0 then
+    raise exception 'Telegram id: положительное число' using errcode = '22023';
+  end if;
+  update public.salons set master_telegram_id = p_master_telegram_id
+   where id = p_id
+  returning * into s;
+  if not found then
+    return false;
+  end if;
+  if p_master_telegram_id is not null then
+    update public.profiles set role = 'master'
+     where salon_id = p_id and telegram_id = p_master_telegram_id and role <> 'master';
+  end if;
+  insert into public.owner_actions (telegram_id, action, salon_id, slug)
+  values (p_by, 'set_master', s.id, s.slug);
+  return true;
+end
+$$;
+
+-- ─── owner_set_salon_disabled(): «Отключить» / «Включить» ─────────
+--  Ничего не удаляет: см. salons.disabled_at. Нет салона — false.
+--  Повтор (уже отключён) — true, отметка времени остаётся первой.
+create or replace function public.owner_set_salon_disabled(
+  p_id       smallint,
+  p_disabled boolean,
+  p_by       bigint default null
+)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  s public.salons;
+begin
+  update public.salons
+     set disabled_at = case when p_disabled then coalesce(disabled_at, now()) end
+   where id = p_id
+  returning * into s;
+  if not found then
+    return false;
+  end if;
+  insert into public.owner_actions (telegram_id, action, salon_id, slug)
+  values (p_by, case when p_disabled then 'disable' else 'enable' end, s.id, s.slug);
+  return true;
+end
+$$;
+
+-- ─── owner_purge_salon(): «Удалить навсегда» ──────────────────────
+--  Всё салона одной транзакцией: записи, клиенты, комментарии,
+--  приглашения, расписание, услуги, настройки, аккаунты (auth.users —
+--  profiles уходят каскадом) и сам салон. Остаются только согласия
+--  (public.consents — по Telegram id, как и после delete_client) и
+--  строка журнала. Отказы — коды, которые api/owner переводит в ответ:
+--    P0002 — нет салона; 55000 — салон не отключён (сначала «Отключить»);
+--    22000 — slug не совпал (подтверждение); 42501 — салон 1 (его
+--    заново посеял бы schema.sql).
+--  Токены ботов салона остаются в SALON_BOTS — их убирают там руками
+--  (консоль показывает такие записи).
+create or replace function public.owner_purge_salon(
+  p_id   smallint,
+  p_slug text,
+  p_by   bigint default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  s     public.salons;
+  nb    integer;
+  nc    integer;
+  na    integer;
+  users uuid[];
+begin
+  select * into s from public.salons where id = p_id for update;
+  if not found then
+    raise exception 'салона нет' using errcode = 'P0002';
+  end if;
+  if s.id = 1 then
+    raise exception 'салон 1 не удаляется' using errcode = '42501';
+  end if;
+  if s.disabled_at is null then
+    raise exception 'сначала отключите салон' using errcode = '55000';
+  end if;
+  if s.slug is distinct from p_slug then
+    raise exception 'slug не совпал' using errcode = '22000';
+  end if;
+
+  select coalesce(array_agg(p.id), '{}') into users from public.profiles p where p.salon_id = s.id;
+
+  delete from public.bookings        where salon_id = s.id;
+  get diagnostics nb = row_count;
+  delete from public.client_comments where salon_id = s.id;
+  delete from public.client_invites  where salon_id = s.id;
+  delete from public.clients         where salon_id = s.id;
+  get diagnostics nc = row_count;
+  delete from public.blocked_slots   where salon_id = s.id;
+  delete from public.days_off        where salon_id = s.id;
+  delete from public.days_open       where salon_id = s.id;
+  delete from public.info_blocks     where salon_id = s.id;
+  delete from public.services        where salon_id = s.id;
+  delete from public.settings        where salon_id = s.id;
+  delete from auth.users             where id = any (users);
+  get diagnostics na = row_count;
+  -- Аккаунт без auth.users не бывает (каскад), но на всякий случай.
+  delete from public.profiles        where salon_id = s.id;
+  delete from public.salons          where id = s.id;
+
+  insert into public.owner_actions (telegram_id, action, salon_id, slug, details)
+  values (p_by, 'purge', s.id, s.slug,
+          jsonb_build_object('bookings', nb, 'clients', nc, 'accounts', na));
+  return jsonb_build_object('bookings', nb, 'clients', nc, 'accounts', na);
+end
+$$;
+
+revoke all on function public.owner_create_salon(text, text, bigint, bigint)   from public, anon, authenticated;
+revoke all on function public.owner_set_master(smallint, bigint, bigint)        from public, anon, authenticated;
+revoke all on function public.owner_set_salon_disabled(smallint, boolean, bigint) from public, anon, authenticated;
+revoke all on function public.owner_purge_salon(smallint, text, bigint)         from public, anon, authenticated;
+grant execute on function public.owner_create_salon(text, text, bigint, bigint)   to service_role;
+grant execute on function public.owner_set_master(smallint, bigint, bigint)        to service_role;
+grant execute on function public.owner_set_salon_disabled(smallint, boolean, bigint) to service_role;
+grant execute on function public.owner_purge_salon(smallint, text, bigint)         to service_role;
 
 -- ─── Триггерные функции — не RPC ────────────────────────────────
 --  Supabase по умолчанию даёт anon/authenticated execute на всё в public,
@@ -2971,6 +3269,7 @@ revoke all on function public.link_booking_client()    from public, anon, authen
 revoke all on function public.reset_booking_reminder() from public, anon, authenticated;
 revoke all on function public.set_booking_created_by() from public, anon, authenticated;
 revoke all on function public.touch_updated_at()       from public, anon, authenticated;
+revoke all on function public.profiles_grant_master()  from public, anon, authenticated;
 
 -- ─── Кэш схемы PostgREST ────────────────────────────────────────
 --  Новая функция (cancel_own_booking) и новая колонка не видны через REST,

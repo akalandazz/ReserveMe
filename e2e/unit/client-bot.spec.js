@@ -3,7 +3,9 @@ import {
   BOT_COMMANDS,
   BOT_DESCRIPTION,
   BOT_SHORT_DESCRIPTION,
+  DISABLED_TEXT,
   botReplies,
+  disabledReplies,
   inviteAnswerReplies,
   inviteOffer,
   inviteStartReplies,
@@ -35,6 +37,18 @@ const tap = (data) => ({
   callback_query: { id: "cq1", data, message: { message_id: 9, chat: { id: 4242, type: "private" } } },
 });
 const buttons = (markup) => markup.inline_keyboard.flat();
+
+test("отключённый салон: на всё одно «недоступно», без кнопок и приглашений", () => {
+  expect(disabledReplies(message("/start c_ABCDEF"))).toEqual([
+    { method: "sendMessage", body: { chat_id: 4242, text: DISABLED_TEXT } },
+  ]);
+  expect(disabledReplies(message("привет"))[0].body.reply_markup).toBeUndefined();
+  expect(disabledReplies(tap("inv:a:ABCDEF"))).toEqual([
+    { method: "answerCallbackQuery", body: { callback_query_id: "cq1", text: DISABLED_TEXT, show_alert: true } },
+  ]);
+  expect(disabledReplies(message("hi", { id: -1, type: "group" }))).toEqual([]);
+  expect(disabledReplies({})).toEqual([]);
+});
 
 test("описание и команды укладываются в лимиты Telegram", () => {
   expect(BOT_DESCRIPTION.length).toBeLessThanOrEqual(512);

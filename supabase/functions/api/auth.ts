@@ -20,7 +20,9 @@
 // салон 1.
 // Салон нового аккаунта — тот, чей бот подписал initData; аккаунт другого
 // салона не входит — 403 other_salon (один аккаунт — один салон), и ничего
-// не пишется.
+// не пишется. Салон, отключённый в консоли владельцев, — 403 salon_disabled.
+// Роль 'master' может поставить триггер profiles_grant_master (Telegram id,
+// который владелец указал для салона) — сам маршрут роль не пишет.
 //
 // Сессия выпускается штатным механизмом Auth, без своего JWT: admin
 // generateLink (magic link, письмо не уходит) → verifyOtp по hashed_token.
@@ -70,13 +72,17 @@ const must = (what: string, error: { code?: string; message?: string } | null) =
  * решает он только то, с какими токенами сверять подпись). Пустой — салон 1;
  * неизвестный или кривой — null, то же, что неверная подпись.
  */
-async function findSalon(slug: string): Promise<{ id: number; tokens: string[] } | null> {
+async function findSalon(slug: string): Promise<{ id: number; tokens: string[]; disabled: boolean } | null> {
   if (slug && !SLUG.test(slug)) return null;
-  const q = admin.from("salons").select("id, slug");
+  const q = admin.from("salons").select("id, slug, disabled_at");
   const res = await (slug ? q.eq("slug", slug) : q.eq("id", DEFAULT_SALON)).maybeSingle();
   must("salons.select", res.error);
   if (!res.data) return null;
-  return { id: res.data.id, tokens: signInTokens(salonBots(res.data.slug)) };
+  return {
+    id: res.data.id,
+    tokens: signInTokens(salonBots(res.data.slug)),
+    disabled: res.data.disabled_at !== null,
+  };
 }
 
 /** Подпись подошла к одному из ботов салона — пользователь; иначе причина отказа. */
@@ -255,6 +261,9 @@ export async function handleAuth(req: Request): Promise<Response> {
 
   const { user, expired } = await verify(initData, salon.tokens);
   if (!user) return json(401, { error: expired ? "expired" : "invalid_init_data" });
+  // Салон отключён в консоли владельцев — никого не пускаем и ничего не
+  // пишем. После подписи: состояние салона узнаёт только его же бот.
+  if (salon.disabled) return json(403, { error: "salon_disabled" });
 
   try {
     // Чужой салон — до согласия: человек ничего не подписывал этому

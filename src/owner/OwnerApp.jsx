@@ -1,10 +1,14 @@
-// Консоль владельцев мини-аппа: список мастеров и карточка мастера.
-// Только чтение; данные — /api/owner (api.js) по подписанному initData
-// бота консоли. Навигация — два экрана в состоянии, без роутера;
-// нативная BackButton (или своя кнопка в браузере) возвращает к списку.
+// Консоль владельцев мини-аппа: список мастеров, карточка мастера и
+// «Новый мастер». Данные и действия — /api/owner (api.js) по подписанному
+// initData бота консоли; ответ действия — сразу новая сводка. Подключить,
+// отключить, включить, удалить мастера — manage.jsx; токенов ботов консоль
+// не берёт. Навигация — экраны в состоянии, без роутера; нативная
+// BackButton (или своя кнопка в браузере) возвращает к списку.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { errorCopy, fetchOverview } from "./api.js";
+import { errorCopy, fetchOverview, ownerAction } from "./api.js";
+import { Manage, NewMaster, Setup } from "./manage.jsx";
+import { setupDone } from "./salon.js";
 import { MonthChart, Sparkline } from "./charts.jsx";
 import {
   dayLabel,
@@ -36,6 +40,7 @@ export default function OwnerApp() {
   );
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [creating, setCreating] = useState(false);
   const inflight = useRef(null);
   const listScroll = useRef(0);
 
@@ -71,7 +76,31 @@ export default function OwnerApp() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
 
-  const back = useCallback(() => setOpenId(null), []);
+  /**
+   * Действие над салоном. Удача — ответ уже новая сводка: подставляем её и
+   * переходим, куда ведёт действие (новый мастер — его карточка, удалённый —
+   * список). → { ok, code, field } для формы.
+   */
+  const act = useCallback(async (action, payload) => {
+    const data = initData();
+    if (!data) return { ok: false, code: "no_telegram" };
+    const res = await ownerAction(data, action, payload);
+    if (!res.ok) return res;
+    setState({ status: "ready", data: res.data, code: null, at: new Date(), stale: false });
+    if (action === "create") {
+      setCreating(false);
+      setOpenId(res.data.result?.salonId ?? null);
+    } else if (action === "purge") {
+      setOpenId(null);
+    }
+    return res;
+  }, []);
+
+  const back = useCallback(() => {
+    setOpenId(null);
+    setCreating(false);
+  }, []);
+  const inner = openId !== null || creating;
 
   // BackButton — три отдельных эффекта, как в src/App.jsx: подписка один раз,
   // видимость по экрану, hide() при размонтировании.
@@ -84,20 +113,25 @@ export default function OwnerApp() {
   useEffect(() => {
     const b = tg()?.BackButton;
     if (!HAS_TG_BACK || !b) return;
-    if (openId !== null) b.show();
+    if (inner) b.show();
     else b.hide();
-  }, [openId]);
+  }, [inner]);
   useEffect(() => () => tg()?.BackButton?.hide?.(), []);
 
   // Карточка открывается сверху, список возвращается туда, где был.
   useLayoutEffect(() => {
-    window.scrollTo(0, openId === null ? listScroll.current : 0);
-  }, [openId]);
+    window.scrollTo(0, inner ? 0 : listScroll.current);
+  }, [inner, openId]);
 
   const open = (id) => {
     listScroll.current = window.scrollY;
     haptic();
     setOpenId(id);
+  };
+  const startCreate = () => {
+    listScroll.current = window.scrollY;
+    haptic();
+    setCreating(true);
   };
 
   if (state.status === "loading") return <Loading />;
@@ -107,19 +141,47 @@ export default function OwnerApp() {
   const salon = openId === null ? null : data.salons.find((s) => s.id === openId);
   const notice = state.stale ? <StaleNotice at={state.at} code={state.code} busy={busy} onRetry={load} /> : null;
 
-  if (salon) return <MasterDetail salon={salon} data={data} notice={notice} onBack={back} />;
-  return <MasterList data={data} at={state.at} busy={busy} notice={notice} onRefresh={load} onOpen={open} />;
+  if (creating) return <NewMaster onCreate={(p) => act("create", p)} backButton={<BackLink onBack={back} />} />;
+  if (salon) return <MasterDetail salon={salon} data={data} notice={notice} onBack={back} onAction={act} />;
+  return (
+    <MasterList
+      data={data}
+      at={state.at}
+      busy={busy}
+      notice={notice}
+      onRefresh={load}
+      onOpen={open}
+      onCreate={startCreate}
+    />
+  );
+}
+
+/** Своя «‹ Мастера» — только вне Telegram (там нативная BackButton). */
+function BackLink({ onBack }) {
+  if (HAS_TG_BACK) return null;
+  return (
+    <button type="button" className="text-btn back-btn" onClick={onBack}>
+      <ChevronIcon left />
+      Мастера
+    </button>
+  );
 }
 
 /* ─── Список ─────────────────────────────────────────────────── */
 
-function MasterList({ data, at, busy, notice, onRefresh, onOpen }) {
+function MasterList({ data, at, busy, notice, onRefresh, onOpen, onCreate }) {
   const cur = data.months[data.months.length - 1];
   const prev = data.months[data.months.length - 2];
   const t = data.totals;
+  // Отключённые — в конце списка, остальные — по записям в этом месяце.
   const salons = [...data.salons].sort(
-    (a, b) => b.thisMonth - a.thisMonth || b.lastMonth - a.lastMonth || a.name.localeCompare(b.name, "ru")
+    (a, b) =>
+      Number(Boolean(a.disabledAt)) - Number(Boolean(b.disabledAt)) ||
+      b.thisMonth - a.thisMonth ||
+      b.lastMonth - a.lastMonth ||
+      a.name.localeCompare(b.name, "ru")
   );
+  const orphans = data.orphanBots ?? [];
 
   return (
     <main className="page">
@@ -149,25 +211,35 @@ function MasterList({ data, at, busy, notice, onRefresh, onOpen }) {
           <p className="stat-value">{num(t.salons)}</p>
           <p className="stat-meta">
             {num(t.active)} с записями в {monthIn(cur)}
+            {t.disabled ? ` · ${num(t.disabled)} откл.` : ""}
           </p>
         </div>
       </section>
+
+      {orphans.length > 0 && (
+        <div className="notice notice-block" role="note">
+          <p>
+            В секрете SALON_BOTS остались боты без мастера: {orphans.map((s) => `«${s}»`).join(", ")}. Уберите их
+            оттуда — иначе новый мастер с тем же адресом получит этих ботов.
+          </p>
+        </div>
+      )}
 
       <h2 className="section-head">Все мастера · по записям в {monthIn(cur)}</h2>
       {salons.length === 0 ? (
         <div className="group empty">
           <p className="empty-title">Пока ни одного мастера</p>
-          <p className="sub">Новый мастер появится здесь после npm run add-master.</p>
+          <p className="sub">Подключите первого — кнопкой ниже.</p>
         </div>
       ) : (
         <ul className="group">
           {salons.map((s) => (
-            <li key={s.id}>
+            <li key={s.id} className={s.disabledAt ? "is-off" : undefined}>
               <button type="button" className="row" onClick={() => onOpen(s.id)}>
                 <Avatar salon={s} />
                 <span className="row-main">
                   <span className="row-title">{s.name}</span>
-                  <span className="row-sub">{handleOf(s)}</span>
+                  <span className="row-sub">{statusOf(s)}</span>
                 </span>
                 <Sparkline values={s.months.slice(-SPARK_MONTHS).map((m) => m.bookings)} />
                 <span className="row-num">
@@ -180,8 +252,14 @@ function MasterList({ data, at, busy, notice, onRefresh, onOpen }) {
           ))}
         </ul>
       )}
+      <div className="group add-group">
+        <button type="button" className="row action" onClick={onCreate}>
+          <PlusIcon />
+          Подключить мастера
+        </button>
+      </div>
       <p className="footnote">
-        Записи считаются по дню визита, без отмен. Время — Тбилиси.
+        Записи считаются по дню визита, без отмен. Время — Тбилиси. Отключённые мастера в итоги не входят.
       </p>
     </main>
   );
@@ -194,11 +272,20 @@ function handleOf(s) {
   return s.masters.length ? "мастер без логина" : "нет мастера";
 }
 
+/** Подпись в списке: отключён / не подключён / логин. */
+function statusOf(s) {
+  if (s.disabledAt) return `отключён · ${handleOf(s)}`;
+  if (!s.bots.client) return `боты не подключены · ${handleOf(s)}`;
+  return handleOf(s);
+}
+
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /* ─── Карточка мастера ───────────────────────────────────────── */
 
-function MasterDetail({ salon: s, data, notice, onBack }) {
+function MasterDetail({ salon: s, data, notice, onBack, onAction }) {
+  // Не всё подключено (или отключён) — «Подключение» сверху, иначе внизу.
+  const done = setupDone(s);
   const cur = data.months[data.months.length - 1];
   const prev = data.months[data.months.length - 2];
   // Первый месяц, где была хоть одна запись (отменённые тоже), и суммы за окно.
@@ -230,9 +317,11 @@ function MasterDetail({ salon: s, data, notice, onBack }) {
             <span className="code">{s.slug}</span>
             {s.createdAt ? ` · подключена ${sinceLabel(s.createdAt)}` : ""}
           </p>
+          {s.disabledAt && <p className="badge-off">Отключён</p>}
         </div>
       </header>
       {notice}
+      {!done && <Setup salon={s} onAction={onAction} />}
 
       <section className="stats stats-3" aria-label="Итоги">
         <div className="stat">
@@ -350,6 +439,9 @@ function MasterDetail({ salon: s, data, notice, onBack }) {
         Записи — по дню визита, без отмен: визиты (подтверждены и уже прошли) + предстоят (подтверждены) + заявки
         (ждут мастера).
       </p>
+
+      {done && <Setup salon={s} onAction={onAction} />}
+      <Manage key={s.id} salon={s} onAction={onAction} />
     </main>
   );
 }
@@ -474,6 +566,14 @@ function ChevronIcon({ left }) {
   return (
     <svg className={left ? "chev chev-left" : "chev"} width="8" height="13" viewBox="0 0 8 13" aria-hidden="true">
       <path d="M1.5 1.5 6.5 6.5l-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg className="icon plus" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

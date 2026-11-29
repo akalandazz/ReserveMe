@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { OWNER_MONTHS, delta, monthKeys, ownerReport } from "../../supabase/functions/_shared/owner.js";
+import {
+  OWNER_MONTHS,
+  delta,
+  monthKeys,
+  ownerActionError,
+  ownerReport,
+  parseOwnerAction,
+} from "../../supabase/functions/_shared/owner.js";
 
 // Консоль владельцев (supabase/functions/_shared/owner.js): отчёт из строк
 // owner_overview(). Кто владелец (public.owners) — e2e/integration/owner.spec.js.
@@ -113,5 +120,95 @@ test.describe("ownerReport", () => {
     expect(rep.salons[0].months.at(-1).visits).toBe(0);
     expect(rep.salons[0].masters).toEqual([{ username: "", name: "", lastLoginAt: null }]);
     expect(ownerReport({ now: NOW, rows: null }).totals).toMatchObject({ salons: 0, thisMonth: 0, delta: null });
+  });
+
+  test("отключённый салон — в списке, но не в итогах", () => {
+    const rep = ownerReport({
+      now: NOW,
+      rows: [
+        row({ months: [{ month: "2026-11", total: 5 }] }),
+        row({ salon_id: 2, slug: "off", disabled_at: "2026-11-20T10:00:00+00:00", months: [{ month: "2026-11", total: 9 }] }),
+      ],
+    });
+    expect(rep.salons).toHaveLength(2);
+    expect(rep.salons[1]).toMatchObject({ disabledAt: "2026-11-20T10:00:00+00:00", thisMonth: 9 });
+    expect(rep.salons[0].disabledAt).toBeNull();
+    expect(rep.totals).toMatchObject({ salons: 1, disabled: 1, masters: 1, active: 1, thisMonth: 5 });
+  });
+
+  test("боты — только да/нет; записи SALON_BOTS без салона — orphanBots", () => {
+    const flags = { main: { client: true, cabinet: false, webhook: true, token: "123:SECRET" } };
+    const rep = ownerReport({
+      now: NOW,
+      rows: [row({ master_expected: true, master_joined: false }), row({ salon_id: 2, slug: "beta" })],
+      bots: (slug) => flags[slug],
+      botSlugs: ["main", "zeta", "alpha", "zeta"],
+    });
+    expect(rep.salons[0].bots).toEqual({ client: true, cabinet: false, webhook: true });
+    expect(rep.salons[1].bots).toEqual({ client: false, cabinet: false, webhook: false });
+    expect(rep.salons[0]).toMatchObject({ masterExpected: true, masterJoined: false });
+    expect(rep.orphanBots).toEqual(["alpha", "zeta"]);
+    expect(JSON.stringify(rep)).not.toContain("SECRET");
+    // Без ботов в аргументах — всё «нет», без orphanBots.
+    expect(ownerReport({ now: NOW, rows: [row({})] }).orphanBots).toEqual([]);
+  });
+});
+
+test.describe("parseOwnerAction", () => {
+  test("без action — сводка", () => {
+    expect(parseOwnerAction({ initData: "x" })).toEqual({ ok: true, action: "overview" });
+    expect(parseOwnerAction(null)).toEqual({ ok: true, action: "overview" });
+  });
+
+  test("create: slug, имя, необязательный Telegram id", () => {
+    expect(parseOwnerAction({ action: "create", slug: " anna ", masterName: " Анна ", masterTelegramId: "123" })).toEqual({
+      ok: true,
+      action: "create",
+      slug: "anna",
+      masterName: "Анна",
+      masterTelegramId: 123,
+    });
+    expect(parseOwnerAction({ action: "create", slug: "anna", masterName: "Анна" }).masterTelegramId).toBeNull();
+    expect(parseOwnerAction({ action: "create", slug: "Anna", masterName: "Анна" })).toEqual({ ok: false, field: "slug" });
+    expect(parseOwnerAction({ action: "create", slug: "a", masterName: "Анна" }).field).toBe("slug");
+    expect(parseOwnerAction({ action: "create", slug: "anna", masterName: " " }).field).toBe("masterName");
+    expect(parseOwnerAction({ action: "create", slug: "anna", masterName: "x".repeat(41) }).field).toBe("masterName");
+    for (const bad of [-1, 0, 1.5, "12a", {}]) {
+      expect(parseOwnerAction({ action: "create", slug: "anna", masterName: "Анна", masterTelegramId: bad }).field).toBe(
+        "masterTelegramId"
+      );
+    }
+  });
+
+  test("disable / enable / set_master / purge — нужен id салона", () => {
+    expect(parseOwnerAction({ action: "disable", salonId: 2 })).toEqual({ ok: true, action: "disable", salonId: 2 });
+    expect(parseOwnerAction({ action: "enable", salonId: "3" })).toEqual({ ok: true, action: "enable", salonId: 3 });
+    for (const bad of [undefined, 0, -2, 40000, "x", 1.5]) {
+      expect(parseOwnerAction({ action: "disable", salonId: bad })).toEqual({ ok: false, field: "salonId" });
+    }
+    expect(parseOwnerAction({ action: "set_master", salonId: 2, masterTelegramId: null })).toEqual({
+      ok: true,
+      action: "set_master",
+      salonId: 2,
+      masterTelegramId: null,
+    });
+    expect(parseOwnerAction({ action: "purge", salonId: 2, slug: "beta" })).toEqual({
+      ok: true,
+      action: "purge",
+      salonId: 2,
+      slug: "beta",
+    });
+    expect(parseOwnerAction({ action: "purge", salonId: 2 }).field).toBe("slug");
+    expect(parseOwnerAction({ action: "drop_table" })).toEqual({ ok: false, field: "action" });
+  });
+
+  test("коды базы → ответ маршрута", () => {
+    expect(ownerActionError("23505")).toEqual({ status: 409, error: "slug_taken" });
+    expect(ownerActionError("55000")).toEqual({ status: 409, error: "not_disabled" });
+    expect(ownerActionError("22000")).toEqual({ status: 400, error: "slug_mismatch" });
+    expect(ownerActionError("22023")).toEqual({ status: 400, error: "bad_request" });
+    expect(ownerActionError("P0002")).toEqual({ status: 404, error: "not_found" });
+    expect(ownerActionError("42501")).toEqual({ status: 403, error: "protected" });
+    expect(ownerActionError("XX000")).toEqual({ status: 500, error: "server_error" });
   });
 });

@@ -17,7 +17,7 @@
 
 import { analyticsReport, parseRange } from "../../supabase/functions/_shared/analytics.js";
 import { POLICY_VERSION } from "../../supabase/functions/_shared/consent.js";
-import { monthKeys, ownerReport } from "../../supabase/functions/_shared/owner.js";
+import { monthKeys, ownerReport, parseOwnerAction } from "../../supabase/functions/_shared/owner.js";
 
 export const SUPABASE_URL = "https://e2e-project.supabase.invalid";
 export const ANON_KEY = "e2e-anon-key";
@@ -312,7 +312,15 @@ export async function installFakeSupabase(page) {
     failAnalytics: null,
     owners: new Set([OWNER.telegramId]),
     ownerRows: ownerRows(),
+    // Что «есть в SALON_BOTS» у салонов (да/нет, как у настоящей): у main и
+    // beta — всё, у gamma — ничего.
+    ownerBots: {
+      main: { client: true, cabinet: true, webhook: true },
+      beta: { client: true, cabinet: false, webhook: true },
+    },
+    ownerActions: [],
     failOwner: null,
+    failOwnerAction: null,
     otherSalon: new Set(),
     unhandled: [],
     nextId: 100,
@@ -670,7 +678,58 @@ async function handle(route, state) {
     if (!tgId) return json(401, { error: "invalid_init_data" });
     if (!state.owners.has(tgId)) return json(403, { error: "forbidden" });
     if (state.failOwner) return json(500, { error: state.failOwner });
-    return json(200, ownerReport({ rows: state.ownerRows, now: { day: localDay(), min: 600 } }));
+
+    // Действия — те же правила, что owner_* в schema.sql, над state.ownerRows.
+    const a = parseOwnerAction(body);
+    if (!a.ok) return json(400, { error: "bad_request", field: a.field });
+    let result = null;
+    if (a.action !== "overview") {
+      if (state.failOwnerAction) return json(409, { error: state.failOwnerAction });
+      const rows = state.ownerRows;
+      const row = rows.find((r) => r.salon_id === a.salonId);
+      if (a.action === "create") {
+        if (rows.some((r) => r.slug === a.slug)) return json(409, { error: "slug_taken" });
+        const id = Math.max(0, ...rows.map((r) => r.salon_id)) + 1;
+        rows.push({
+          salon_id: id,
+          slug: a.slug,
+          created_at: new Date().toISOString(),
+          master_name: a.masterName,
+          master_username: "",
+          masters: [],
+          client_count: 0,
+          last_booking_at: null,
+          months: [],
+          disabled_at: null,
+          master_expected: a.masterTelegramId !== null,
+          master_joined: false,
+        });
+        result = { action: a.action, salonId: id };
+      } else {
+        if (!row) return json(404, { error: "not_found" });
+        if (a.action === "set_master") {
+          row.master_expected = a.masterTelegramId !== null;
+        } else if (a.action === "disable") {
+          row.disabled_at ??= new Date().toISOString();
+        } else if (a.action === "enable") {
+          row.disabled_at = null;
+        } else if (a.action === "purge") {
+          if (row.salon_id === 1) return json(403, { error: "protected" });
+          if (!row.disabled_at) return json(409, { error: "not_disabled" });
+          if (row.slug !== a.slug) return json(400, { error: "slug_mismatch" });
+          state.ownerRows = rows.filter((r) => r !== row);
+        }
+        result = { action: a.action, salonId: a.salonId };
+      }
+      state.ownerActions.push({ telegramId: tgId, ...a });
+    }
+    const report = ownerReport({
+      rows: state.ownerRows,
+      now: { day: localDay(), min: 600 },
+      bots: (slug) => state.ownerBots[slug],
+      botSlugs: Object.keys(state.ownerBots),
+    });
+    return json(200, result ? { ...report, result } : report);
   }
 
   // ─── «Аналитика» кабинета (Edge Function api/analytics) ─────────

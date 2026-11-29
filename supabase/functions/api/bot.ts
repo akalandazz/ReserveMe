@@ -21,6 +21,7 @@
 
 import {
   botReplies,
+  disabledReplies,
   inviteAnswerReplies,
   inviteStartReplies,
   inviteUpdate,
@@ -44,12 +45,12 @@ const SEND_TIMEOUT_MS = 10_000;
 const SALON_COLUMNS =
   "master_name, master_username, master_phone, address, landmark, transport, map_url, working_hours_text, reminder_hours";
 
-type Bot = { salonId: number; slug: string; token: string; secret: string };
+type Bot = { salonId: number; slug: string; token: string; secret: string; disabled: boolean };
 
 /** Бот клиента салона по slug из адреса вебхука (пусто — салон 1); null — нет такого. */
 async function loadBot(slug: string): Promise<Bot | null> {
   if (!SERVICE_KEY || (slug && !SLUG.test(slug))) return null;
-  const q = admin.from("salons").select("id, slug");
+  const q = admin.from("salons").select("id, slug, disabled_at");
   const { data, error } = await (slug ? q.eq("slug", slug) : q.eq("id", DEFAULT_SALON))
     .abortSignal(AbortSignal.timeout(SETTINGS_TIMEOUT_MS))
     .maybeSingle();
@@ -57,7 +58,13 @@ async function loadBot(slug: string): Promise<Bot | null> {
   if (!data) return null;
   const bots = salonBots(data.slug);
   return bots?.client && bots.webhookSecret
-    ? { salonId: data.id, slug: data.slug, token: bots.client, secret: bots.webhookSecret }
+    ? {
+        salonId: data.id,
+        slug: data.slug,
+        token: bots.client,
+        secret: bots.webhookSecret,
+        disabled: data.disabled_at !== null,
+      }
     : null;
 }
 
@@ -141,6 +148,13 @@ export async function handleBot(req: Request): Promise<Response> {
   try {
     update = await req.json();
   } catch {
+    return ok();
+  }
+
+  // Салон отключён в консоли владельцев: одно короткое «недоступно» на
+  // всё, приглашения и кнопки в приложение — тоже нет.
+  if (bot.disabled) {
+    for (const { method, body } of disabledReplies(update)) await call(bot.token, method, body);
     return ok();
   }
 

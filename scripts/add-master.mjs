@@ -20,8 +20,9 @@
 //   3. настройки (settings): новый салон — с графиком по умолчанию, уже
 //      существующий — только поля, которые есть в конфиге;
 //   4. услуги из конфига (по id; остальные услуги салона не трогаются);
-//   5. роль мастера: если master.telegramId уже входил в ЭТОТ салон. Нет —
-//      мастер открывает свой кабинет (увидит «Нет доступа»), запуск ещё раз;
+//   5. роль мастера: master.telegramId записывается в салон
+//      (salons.master_telegram_id) — уже входил в ЭТОТ салон, роль сразу,
+//      нет — при его первом входе в кабинет, без второго запуска;
 //   6. Telegram, если в конфиге есть адреса: кнопка меню ботов на мини-апп
 //      салона (telegram.appUrl) и вебхук бота клиента с описанием и командами
 //      (telegram.webhookUrl — …/functions/v1/api/bot).
@@ -185,16 +186,27 @@ async function main() {
 
   if (salon) {
     ok(`салон «${plan.slug}» уже есть (id ${salon.id}) — обновляю`);
+    // Telegram id мастера — в салон: роль выдастся сама при её первом
+    // входе (profiles_grant_master), а если она уже входила — сразу.
+    if (plan.telegramId) {
+      await must(
+        "owner_set_master",
+        db.rpc("owner_set_master", { p_id: salon.id, p_master_telegram_id: plan.telegramId })
+      );
+    }
   } else {
-    const last = await must(
-      "salons",
-      db.from("salons").select("id").order("id", { ascending: false }).limit(1)
+    // Салон и настройки по умолчанию — та же функция, что у консоли
+    // владельцев (owner_create_salon в schema.sql); шаг 3 дальше
+    // дописывает настройки из конфига.
+    const id = await must(
+      "owner_create_salon",
+      db.rpc("owner_create_salon", {
+        p_slug: plan.slug,
+        p_master_name: plan.settings.master_name,
+        p_master_telegram_id: plan.telegramId ?? null,
+      })
     );
-    const id = (last[0]?.id ?? 0) + 1;
-    salon = await must(
-      "salons: создание",
-      db.from("salons").insert({ id, slug: plan.slug }).select("id, slug").single()
-    );
+    salon = { id, slug: plan.slug };
     ok(`салон «${plan.slug}» создан (id ${salon.id})`);
   }
 
@@ -276,7 +288,8 @@ async function main() {
       db.from("profiles").select("id, salon_id, role").eq("telegram_id", plan.telegramId).maybeSingle()
     );
     if (!prof) {
-      note(`роль: Telegram id ${plan.telegramId} ещё не входил — пусть откроет свой кабинет, затем запустите ещё раз`);
+      note(`роль: Telegram id ${plan.telegramId} ещё не входил — роль выдастся сама, когда он откроет свой кабинет`);
+      roleDone = true;
     } else if (prof.salon_id !== salon.id) {
       fail(
         `роль: аккаунт Telegram id ${plan.telegramId} уже в другом салоне (id ${prof.salon_id}) — один аккаунт, один салон`
