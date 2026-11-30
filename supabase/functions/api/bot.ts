@@ -7,7 +7,7 @@
 //
 // Telegram шлёт POST с апдейтом и заголовком
 // X-Telegram-Bot-Api-Secret-Token — тем secret_token, что передал
-// setWebhook (scripts/setup-client-bot.mjs, npm run add-master). Отвечаем
+// setWebhook (_shared/bot-setup.js: консоль владельцев, npm run add-master). Отвечаем
 // всегда 200 (кроме чужого секрета): иначе Telegram будет повторять апдейт.
 //
 // Салоны: у каждого салона свой бот клиента и свой вебхук —
