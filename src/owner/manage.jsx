@@ -1,14 +1,15 @@
 // Управление мастерами в консоли владельцев: «Новый мастер», «Подключение»
-// (что ещё не сделано: боты в SALON_BOTS, роль мастера, адреса мини-аппов)
+// (боты мастера по токенам, их настройка в Telegram, ссылка для мастера)
 // и «Управление» (отключить / включить / удалить навсегда).
 // Запросы — onAction(action, payload) из OwnerApp.jsx → /api/owner
-// (api.js); ответ { ok, code, field }. Токенов ботов консоль не берёт:
-// их кладут в секрет SALON_BOTS (npm run add-master или Dashboard).
+// (api.js); ответ { ok, code, field }. Токены ботов уходят только в теле
+// set_bots и после сохранения из полей стираются; сервер их не возвращает.
 
 import { useId, useState } from "react";
 import { actionErrorText } from "./api.js";
-import { num } from "./format.js";
+import { dayLabel, num } from "./format.js";
 import { appUrls } from "./salon.js";
+import { shareLink } from "./tg.js";
 
 // Как SLUG в supabase/functions/_shared/salon-bots.js (сервер проверит ещё раз).
 const SLUG = /^[a-z0-9][a-z0-9-]{1,31}$/;
@@ -56,7 +57,7 @@ export function NewMaster({ onCreate, backButton }) {
       <header className="title-bar">
         <div>
           <h1>Новый мастер</h1>
-          <p className="sub">Салон с графиком по умолчанию. Боты подключаются отдельно — консоль подскажет как.</p>
+          <p className="sub">Салон с графиком по умолчанию. Дальше — токены ботов мастера и ссылка для неё.</p>
         </div>
       </header>
 
@@ -110,7 +111,7 @@ export function NewMaster({ onCreate, backButton }) {
               onChange={(e) => setTgId(e.target.value.replace(/\s/g, ""))}
             />
             <p className="field-hint" id={`${id}-tg-hint`}>
-              Необязательно. Число от @userinfobot — с ним роль мастера выдастся сама при первом входе в кабинет.
+              Необязательно: проще выдать мастеру ссылку — после подключения ботов, в карточке мастера.
             </p>
           </div>
         </div>
@@ -132,33 +133,42 @@ export function NewMaster({ onCreate, backButton }) {
 export function Setup({ salon: s, onAction }) {
   const urls = appUrls(s.slug);
   const hasMaster = s.masters.length > 0;
+  const b = s.bots;
+  const [replacing, setReplacing] = useState(false);
+  const showForm = !b.client || replacing;
+  const at = (u) => (u ? `@${u}` : "");
+
   return (
     <>
       <h2 className="section-head">Подключение</h2>
       <ul className="group" aria-label="Подключение">
         <Check
-          ok={s.bots.client}
+          ok={b.client}
           title="Бот клиента"
-          okText="есть в SALON_BOTS"
-          todoText="нет в SALON_BOTS — вход в салон не работает"
+          okText={b.source === "vault" ? at(b.clientUsername) || "подключён" : "в секрете SALON_BOTS — перенесите в консоль"}
+          todoText="не подключён — клиенты и мастер не смогут войти"
         />
-        <Check
-          ok={s.bots.webhook}
-          title="Вебхук бота клиента"
-          okText="webhook_secret задан"
-          todoText="нет webhook_secret — бот не отвечает клиентам"
-        />
-        <Check ok title="Бот кабинета" okText={s.bots.cabinet ? "отдельный бот" : "тот же, что бот клиента"} />
+        {b.client && (
+          <Check
+            ok
+            title="Бот кабинета"
+            okText={b.cabinet ? at(b.cabinetUsername) || "отдельный бот" : "тот же, что бот клиента"}
+          />
+        )}
+        {b.client && <SyncCheck salon={s} onAction={onAction} />}
+        {b.client && !replacing && (
+          <li className="row static">
+            <button type="button" className="text-btn inline" onClick={() => setReplacing(true)}>
+              Заменить токены ботов
+            </button>
+          </li>
+        )}
         <MasterCheck salon={s} hasMaster={hasMaster} onAction={onAction} />
       </ul>
-      {!(s.bots.client && s.bots.webhook) && (
-        <p className="footnote">
-          Токены ботов консоль не принимает: добавьте салон «{s.slug}» в секрет SALON_BOTS —{" "}
-          <span className="code">npm run add-master</span> или Dashboard → Edge Functions → Secrets.
-        </p>
-      )}
 
-      <h2 className="section-head">Адреса для @BotFather</h2>
+      {showForm && <BotsForm salon={s} onAction={onAction} onCancel={b.client ? () => setReplacing(false) : null} />}
+
+      <h2 className="section-head">Адреса мини-аппов</h2>
       <dl className="group urls">
         <div className="url">
           <dt>Мини-апп клиента</dt>
@@ -169,20 +179,22 @@ export function Setup({ salon: s, onAction }) {
           <dd className="code">{urls.cabinet}</dd>
         </div>
       </dl>
+      <p className="footnote">Кнопки меню ботов консоль настраивает на эти адреса сама.</p>
     </>
   );
 }
 
-function Check({ ok, title, okText, todoText, children }) {
+function Check({ ok, wait, title, okText, todoText, children }) {
+  const mark = wait ? "mark wait" : ok ? "mark ok" : "mark todo";
   return (
     <li className="row static check">
-      <span className={ok ? "mark ok" : "mark todo"} aria-hidden="true">
-        {ok ? "✓" : "!"}
+      <span className={mark} aria-hidden="true">
+        {wait ? "…" : ok ? "✓" : "!"}
       </span>
       <span className="row-main">
         <span className="row-title">{title}</span>
         <span className="row-sub wrap">
-          <span className="sr-only">{ok ? "готово: " : "не готово: "}</span>
+          <span className="sr-only">{wait ? "не проверено: " : ok ? "готово: " : "не готово: "}</span>
           {ok ? okText : todoText}
         </span>
         {children}
@@ -191,18 +203,173 @@ function Check({ ok, title, okText, todoText, children }) {
   );
 }
 
+/** Токены ботов от мастера: бот клиента обязателен, бот кабинета — нет. */
+function BotsForm({ salon: s, onAction, onCancel }) {
+  const id = useId();
+  const [client, setClient] = useState("");
+  const [cabinet, setCabinet] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const TOKEN = /^\d{1,19}:[A-Za-z0-9_-]{1,100}$/;
+  const valid = TOKEN.test(client.trim()) && (!cabinet.trim() || TOKEN.test(cabinet.trim()));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError("");
+    const res = await onAction("set_bots", { salonId: s.id, client: client.trim(), cabinet: cabinet.trim() });
+    setBusy(false);
+    if (res.ok) {
+      // Токены в полях больше не нужны — не держим их на экране.
+      setClient("");
+      setCabinet("");
+      onCancel?.();
+    } else setError(actionErrorText(res.code, res.field));
+  };
+
+  return (
+    <form onSubmit={submit} noValidate aria-label="Боты мастера">
+      <div className="group form">
+        <div className="field-row">
+          <label className="field-label" htmlFor={`${id}-client`}>
+            Токен бота клиента
+          </label>
+          <input
+            id={`${id}-client`}
+            className="field"
+            type="password"
+            value={client}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby={`${id}-client-hint`}
+            onChange={(e) => setClient(e.target.value.replace(/\s/g, ""))}
+          />
+          <p className="field-hint" id={`${id}-client-hint`}>
+            Бот, через который клиенты записываются. Мастер создаёт его в @BotFather и присылает токен.
+          </p>
+        </div>
+        <div className="field-row">
+          <label className="field-label" htmlFor={`${id}-cabinet`}>
+            Токен бота кабинета
+          </label>
+          <input
+            id={`${id}-cabinet`}
+            className="field"
+            type="password"
+            value={cabinet}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby={`${id}-cabinet-hint`}
+            onChange={(e) => setCabinet(e.target.value.replace(/\s/g, ""))}
+          />
+          <p className="field-hint" id={`${id}-cabinet-hint`}>
+            Необязательно. Без него кабинет мастера открывается ботом клиента.
+          </p>
+        </div>
+      </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="footnote">
+        Консоль проверит токены в Telegram, сохранит их зашифрованными и сама настроит ботов: вебхук, кнопки меню и
+        команды.
+      </p>
+      <div className="confirm-actions form-actions">
+        <button type="submit" className="btn-primary" disabled={!valid || busy} aria-busy={busy}>
+          {busy ? "Подключаем…" : "Подключить ботов"}
+        </button>
+        {onCancel && (
+          <button type="button" className="btn-small" disabled={busy} onClick={onCancel}>
+            Отмена
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** Итог настройки ботов в Telegram и «Повторить». */
+function SyncCheck({ salon: s, onAction }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const b = s.bots;
+  // Боты из SALON_BOTS: вебхук настраивали руками — проверить не можем.
+  const unknown = b.setupOk === null;
+  const text =
+    b.setupOk === true
+      ? "вебхук, кнопки меню и команды"
+      : b.setupOk === false
+        ? b.setupError || "не удалась"
+        : b.source === "vault"
+          ? "ещё не проводилась"
+          : "настраивали вручную";
+
+  const sync = async () => {
+    setBusy(true);
+    setError("");
+    const res = await onAction("sync_bots", { salonId: s.id });
+    setBusy(false);
+    if (!res.ok) setError(actionErrorText(res.code, res.field));
+  };
+
+  return (
+    <Check ok={b.setupOk === true} wait={unknown} title="Настройка в Telegram" okText={text} todoText={text}>
+      {b.setupOk !== true && (
+        <button type="button" className="text-btn inline" disabled={busy} aria-busy={busy} onClick={sync}>
+          {busy ? "Настраиваем…" : b.setupOk === false ? "Повторить" : "Настроить"}
+        </button>
+      )}
+      {error && (
+        <p className="form-error inline-error" role="alert">
+          {error}
+        </p>
+      )}
+    </Check>
+  );
+}
+
 function MasterCheck({ salon: s, hasMaster, onAction }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [tgId, setTgId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const link = s.masterLink;
 
   const text = hasMaster
     ? "выдана"
     : s.masterExpected
-      ? "выдастся при первом входе мастера в кабинет"
-      : "Telegram id мастера не указан";
+      ? "мастер известна — роль выдастся при первом входе в кабинет"
+      : link
+        ? "ждём, когда мастер откроет ссылку"
+        : "выдайте мастеру ссылку";
+
+  const newLink = async () => {
+    setLinkBusy(true);
+    setError("");
+    setCopied(false);
+    const res = await onAction("master_link", { salonId: s.id });
+    setLinkBusy(false);
+    if (!res.ok) setError(actionErrorText(res.code, res.field));
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const save = async (e) => {
     e.preventDefault();
@@ -219,6 +386,34 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
 
   return (
     <Check ok={hasMaster || s.masterExpected} title="Роль мастера" okText={text} todoText={text}>
+      {!hasMaster && s.bots.client && link && (
+        <div className="master-link">
+          <span className="code link-url">{link.url}</span>
+          <span className="row-sub wrap">
+            Одноразовая{link.expiresAt ? `, действует до ${dayLabel(link.expiresAt)}` : ""}. Мастер открывает её в
+            Telegram и жмёт «Запустить».
+          </span>
+          <span className="confirm-actions">
+            <button type="button" className="btn-small" onClick={() => shareLink(link.url, "Ваш кабинет мастера")}>
+              Переслать
+            </button>
+            <button type="button" className="btn-small" onClick={copy}>
+              {copied ? "Скопировано" : "Скопировать"}
+            </button>
+          </span>
+        </div>
+      )}
+      {!hasMaster && s.bots.client && (
+        <button type="button" className="text-btn inline" disabled={linkBusy} aria-busy={linkBusy} onClick={newLink}>
+          {linkBusy ? "Создаём…" : link ? "Новая ссылка" : "Ссылка для мастера"}
+        </button>
+      )}
+      {!hasMaster && !s.bots.client && <span className="row-sub wrap">Ссылка — после подключения бота клиента.</span>}
+      {error && !editing && (
+        <p className="form-error inline-error" role="alert">
+          {error}
+        </p>
+      )}
       {editing ? (
         <form className="inline-form" onSubmit={save} noValidate>
           <label className="sr-only" htmlFor={`${id}-tg`}>
@@ -246,7 +441,7 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
       ) : (
         !hasMaster && (
           <button type="button" className="text-btn inline" onClick={() => setEditing(true)}>
-            {s.masterExpected ? "Указать другой id" : "Указать Telegram id"}
+            {s.masterExpected ? "Указать другой Telegram id" : "Или указать Telegram id"}
           </button>
         )
       )}

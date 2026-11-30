@@ -1,45 +1,42 @@
-// Добавить мастера (салон) по конфигу — запускается вручную:
+// Добавить мастера (салон) по конфигу — запускается вручную. Обычно это
+// не нужно: консоль владельцев (owner.html) подключает мастера сама —
+// «Подключить мастера», токены ботов, ссылка для мастера. Скрипт — для
+// конфига с услугами, графиком и адресом разом:
 //
 //   SUPABASE_URL=https://<проект>.supabase.co SUPABASE_SERVICE_ROLE_KEY=… \
-//   npm run add-master -- masters/anna.json [--dry-run] [--write-secret] \
-//     [--bots-file masters/salon-bots.json]
+//   npm run add-master -- masters/anna.json [--dry-run] [--no-legacy-bots]
+//
+// Пока у других салонов нет ботов в Vault (они могут быть ещё в старом
+// секрете SALON_BOTS, который скрипт не видит), он отказывается писать —
+// сначала «Перенести» в консоли владельцев (см. шаг 0 ниже).
 //
 // Конфиг — masters/example.json (разбор и проверки — scripts/master-config.mjs).
 // Шаги, и каждый можно повторить — запуск идемпотентен, правьте конфиг и
 // запускайте снова:
 //   1. салон (public.salons) по slug — найти или завести;
-//   2. боты салона — в секрет функций SALON_BOTS, не в базу. Supabase
-//      значение секрета не отдаёт, поэтому его копия живёт у вас:
-//      --bots-file (по умолчанию masters/salon-bots.json, в .gitignore;
-//      первый раз — файл с текущим значением секрета, или {} без салонов).
-//      Салон дописывается туда; бот, уже занятый другим салоном, не
-//      принимается — иначе его initData открывал бы оба салона. Дальше
-//      файл целиком — в Dashboard → Edge Functions → Secrets → SALON_BOTS,
-//      или --write-secret: Management API ставит этот один секрет сам
-//      (нужен SUPABASE_ACCESS_TOKEN — Account → Access Tokens);
+//   2. боты салона — в Supabase Vault, как из консоли: getMe по каждому
+//      токену, затем owner_set_salon_bots (бот, уже занятый другим салоном,
+//      или бот консоли владельцев — отказ; OWNER_BOT_TOKEN в окружении —
+//      чтобы это проверить);
 //   3. настройки (settings): новый салон — с графиком по умолчанию, уже
 //      существующий — только поля, которые есть в конфиге;
 //   4. услуги из конфига (по id; остальные услуги салона не трогаются);
 //   5. роль мастера: master.telegramId записывается в салон
 //      (salons.master_telegram_id) — уже входил в ЭТОТ салон, роль сразу,
 //      нет — при его первом входе в кабинет, без второго запуска;
-//   6. Telegram, если в конфиге есть адреса: кнопка меню ботов на мини-апп
-//      салона (telegram.appUrl) и вебхук бота клиента с описанием и командами
-//      (telegram.webhookUrl — …/functions/v1/api/bot).
+//   6. Telegram — те же вызовы, что у консоли (_shared/bot-setup.js):
+//      описание и команды бота клиента, вебхук (telegram.webhookUrl —
+//      …/functions/v1/api/bot), кнопки меню на мини-апп салона
+//      (telegram.appUrl).
 //
-// Service-role ключ и токен доступа — только из окружения, в конфиг не
-// пишутся. Конфиг и файл ботов с токенами — тоже секрет: masters/*.json в
-// .gitignore. В вывод не попадает ни один токен.
+// Service-role ключ — только из окружения, в конфиг не пишется. Конфиг с
+// токенами — тоже секрет: masters/*.json в .gitignore. В вывод не попадает
+// ни один токен.
 
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
-import {
-  BOT_COMMANDS,
-  BOT_DESCRIPTION,
-  BOT_SHORT_DESCRIPTION,
-} from "../supabase/functions/_shared/client-bot.js";
-import { parseSalonBots, stringifySalonBots } from "../supabase/functions/_shared/salon-bots.js";
+import { botIdOf, checkBot, setupSalonBots } from "../supabase/functions/_shared/bot-setup.js";
 import {
   DEFAULT_TIME_OF_DAY,
   DEFAULT_WORKING_HOURS,
@@ -49,13 +46,18 @@ import {
 
 const env = (name) => process.env[name]?.trim() ?? "";
 const API_URL = (env("TELEGRAM_API_URL") || "https://api.telegram.org").replace(/\/$/, "");
+const tg = { fetch: (...a) => fetch(...a), apiUrl: API_URL, timeoutMs: 15_000 };
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
-const writeSecret = args.includes("--write-secret");
-const botsFileAt = args.indexOf("--bots-file");
-const botsFile = botsFileAt >= 0 ? args[botsFileAt + 1] ?? "" : "masters/salon-bots.json";
-const file = args.find((a, i) => !a.startsWith("--") && (botsFileAt < 0 || i !== botsFileAt + 1));
+const noLegacyBots = args.includes("--no-legacy-bots");
+const file = args.find((a) => !a.startsWith("--"));
+for (const gone of ["--write-secret", "--bots-file"]) {
+  if (args.includes(gone)) {
+    console.error(`✗ ${gone} больше нет: боты салона теперь в Supabase Vault (их пишет этот скрипт или консоль владельцев).`);
+    process.exit(1);
+  }
+}
 
 /** Остановка с понятным текстом. Не process.exit(): у supabase-js ещё открыты
  *  сокеты, и выход посреди них роняет Node на Windows (UV_HANDLE_CLOSING). */
@@ -67,58 +69,13 @@ function fail(message) {
 const ok = (message) => console.log(`✓ ${message}`);
 const note = (message) => console.log(`  ${message}`);
 
-/** Логин бота по токену (getMe) или "": без него мастер укажет логин сама. */
-async function botUsername(token) {
-  try {
-    const res = await fetch(`${API_URL}/bot${token}/getMe`);
-    const json = await res.json();
-    return json.ok && typeof json.result?.username === "string" ? json.result.username : "";
-  } catch {
-    return "";
+/** getMe по токену: логин бота или выход с понятной ошибкой. */
+async function botOrFail(token, what) {
+  const me = await checkBot({ ...tg, token });
+  if (!me.ok) {
+    fail(me.reason === "network" ? `${what}: Telegram не ответил` : `${what}: токен не принят Telegram (${me.error})`);
   }
-}
-
-/**
- * Салон из конфига, дописанный к файлу ботов (копии секрета SALON_BOTS).
- * → { json, changed, count, webhookSecret }. Кривой файл или бот, уже
- * занятый другим салоном, — отказ (parseSalonBots, как и функции).
- */
-async function mergeBots(plan) {
-  if (!botsFile) fail("--bots-file: укажите путь к файлу ботов");
-  let text;
-  try {
-    text = (await readFile(botsFile, "utf8")).trim();
-  } catch (e) {
-    if (e.code !== "ENOENT") fail(`${botsFile}: ${e.message}`);
-  }
-  // Пустой или пропавший файл — не «салонов нет»: такой секрет стёр бы все
-  // остальные салоны. {} нужно написать самому.
-  if (!text) {
-    fail(
-      `${botsFile}: нет файла ботов — сохраните туда текущее значение секрета SALON_BOTS ` +
-        "(или {}, если салонов ещё нет), см. supabase/export-salon-bots.sql"
-    );
-  }
-  const current = parseSalonBots(text);
-  if (current.errors.length) {
-    fail(`${botsFile}: ошибки\n${current.errors.map((e) => `  • ${e}`).join("\n")}`);
-  }
-
-  // Секрет вебхука: из конфига, иначе прежний (вебхук уже настроен на него),
-  // иначе новый.
-  const webhookSecret =
-    plan.bots.webhookSecret ||
-    current.bots.get(plan.slug)?.webhookSecret ||
-    randomBytes(32).toString("base64url");
-  const next = new Map(current.bots).set(plan.slug, {
-    client: plan.bots.client,
-    cabinet: plan.bots.cabinet ?? "",
-    webhookSecret,
-  });
-  const json = stringifySalonBots(next);
-  const merged = parseSalonBots(json);
-  if (merged.errors.length) fail(`боты: ${merged.errors.join("; ")}`);
-  return { json, changed: json !== stringifySalonBots(current.bots), count: next.size, webhookSecret };
+  return me.username;
 }
 
 main().catch((e) => {
@@ -139,15 +96,20 @@ async function main() {
   const { errors, plan } = parseMasterConfig(raw);
   if (errors.length) fail(`${file}: ошибки в конфиге\n${errors.map((e) => `  • ${e}`).join("\n")}`);
 
-  // Боты — до любой записи: отказ (кривой файл, бот другого салона) не
-  // оставит пустой салон.
-  const bots = await mergeBots(plan);
+  const ownerBotId = botIdOf(env("OWNER_BOT_TOKEN"));
+  if (ownerBotId && [botIdOf(plan.bots.client), botIdOf(plan.bots.cabinet)].includes(ownerBotId)) {
+    fail("боты: это бот консоли владельцев — у салона должен быть свой");
+  }
+
+  // Боты — до любой записи: отказ (неверный токен) не оставит пустой салон.
+  const clientUsername = await botOrFail(plan.bots.client, "бот клиента");
+  const cabinetUsername = plan.bots.cabinet ? await botOrFail(plan.bots.cabinet, "бот кабинета") : "";
 
   if (dryRun) {
-    const telegramSteps = [plan.telegram.appUrl && "кнопка меню", plan.telegram.webhookUrl && "вебхук"];
-    ok(`${file}: конфиг в порядке (--dry-run — ни в базу, ни в ${botsFile} ничего не пишется)`);
+    const telegramSteps = [plan.telegram.appUrl && "кнопки меню", plan.telegram.webhookUrl && "вебхук"];
+    ok(`${file}: конфиг в порядке (--dry-run — в базу ничего не пишется)`);
     note(`салон: ${plan.slug}, мастер: ${plan.settings.master_name}`);
-    note(`боты: клиента${plan.bots.cabinet ? " + кабинета" : " (он же кабинет)"} → ${botsFile}, салонов там: ${bots.count}`);
+    note(`боты: клиента @${clientUsername}${cabinetUsername ? `, кабинета @${cabinetUsername}` : " (он же кабинет)"}`);
     note(`настройки: ${Object.keys(plan.settings).join(", ")}`);
     note(`услуги: ${plan.services.map((s) => s.id).join(", ") || "—"}`);
     note(`роль мастера: ${plan.telegramId ? `Telegram id ${plan.telegramId}` : "— (нет master.telegramId)"}`);
@@ -160,12 +122,6 @@ async function main() {
   if (!/^https?:\/\//.test(SUPABASE_URL) || !SERVICE_KEY) {
     fail("Нужны SUPABASE_URL и SUPABASE_SERVICE_ROLE_KEY в окружении (Dashboard → Project Settings → API).");
   }
-  const ACCESS_TOKEN = env("SUPABASE_ACCESS_TOKEN");
-  const host = new URL(SUPABASE_URL).hostname;
-  const PROJECT_REF = env("SUPABASE_PROJECT_REF") || (host.endsWith(".supabase.co") ? host.split(".")[0] : "");
-  if (writeSecret && (!ACCESS_TOKEN || !PROJECT_REF)) {
-    fail("--write-secret: нужны SUPABASE_ACCESS_TOKEN (Account → Access Tokens) и адрес *.supabase.co или SUPABASE_PROJECT_REF.");
-  }
 
   const db = createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -176,6 +132,27 @@ async function main() {
     const { data, error } = await query;
     if (error) fail(`${what}: ${error.message}${error.details ? ` (${error.details})` : ""}`);
     return data;
+  }
+
+  // ─── 0. Старый секрет SALON_BOTS ────────────────────────────────
+  // Его скрипт прочитать не может (это секрет функций), а значит, не может
+  // и проверить, что этот бот не занят салоном, который ещё живёт на нём:
+  // owner_set_salon_bots видит только Vault. Поэтому, пока у других салонов
+  // нет ботов в Vault, — отказ до любой записи: сначала «Перенести» в
+  // консоли владельцев. --no-legacy-bots — подтверждение, что в SALON_BOTS
+  // этих салонов нет (их боты ещё не подключены вовсе).
+  const [allSalons, inVault] = await Promise.all([
+    must("salons", db.from("salons").select("id, slug")),
+    must("salon_bot_secrets", db.from("salon_bot_secrets").select("salon_id")),
+  ]);
+  const withBots = new Set(inVault.map((r) => r.salon_id));
+  const legacy = allSalons.filter((s) => s.slug !== plan.slug && !withBots.has(s.id)).map((s) => s.slug);
+  if (legacy.length && !noLegacyBots) {
+    fail(
+      `у салонов ${legacy.map((s) => `«${s}»`).join(", ")} нет ботов в Vault — возможно, они ещё в секрете ` +
+        "SALON_BOTS, и занятый там бот здесь не распознать. Нажмите «Перенести» в консоли владельцев " +
+        "(или подключите их ботов там) и запустите снова; если SALON_BOTS их не содержит — --no-legacy-bots."
+    );
   }
 
   // ─── 1. Салон ───────────────────────────────────────────────────
@@ -211,46 +188,31 @@ async function main() {
   }
 
   // ─── 2. Боты ────────────────────────────────────────────────────
-  const { webhookSecret } = bots;
-  if (bots.changed) {
-    await writeFile(botsFile, `${bots.json}\n`, { encoding: "utf8", mode: 0o600 });
-    ok(`боты: клиента${plan.bots.cabinet ? " и кабинета" : " (он же бот кабинета)"} → ${botsFile}`);
-  } else {
-    ok(`боты: в ${botsFile} уже такие же`);
-  }
-  if (writeSecret) {
-    let res;
-    try {
-      res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/secrets`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${ACCESS_TOKEN}`, "content-type": "application/json" },
-        // Одной строкой: секрет — значение переменной окружения.
-        body: JSON.stringify([{ name: "SALON_BOTS", value: JSON.stringify(JSON.parse(bots.json)) }]),
-      });
-    } catch {
-      fail("SALON_BOTS: Management API — нет связи");
-    }
-    await res.body?.cancel();
-    if (!res.ok) fail(`SALON_BOTS: Management API ответил ${res.status}`);
-    ok("секрет SALON_BOTS обновлён");
-  } else if (bots.changed) {
-    note(`⚠️ перенесите ${botsFile} целиком в Dashboard → Edge Functions → Secrets → SALON_BOTS`);
-    note("   (или запустите с --write-secret) — до этого вход и бот этого салона не работают");
-  }
+  const saved = await must(
+    "owner_set_salon_bots",
+    db.rpc("owner_set_salon_bots", {
+      p_id: salon.id,
+      p_client: plan.bots.client,
+      p_client_username: clientUsername,
+      p_cabinet: plan.bots.cabinet ?? "",
+      p_cabinet_username: cabinetUsername,
+      // Прежний secret_token остаётся, если бот клиента тот же (см. функцию).
+      p_webhook_secret: plan.bots.webhookSecret || randomBytes(32).toString("base64url"),
+      p_owner_bot_id: ownerBotId,
+    })
+  );
+  if (saved?.status === "bot_taken") fail("боты: этот бот уже подключён к другому салону — у каждого салона свой");
+  if (saved?.status === "owner_bot") fail("боты: это бот консоли владельцев — у салона должен быть свой");
+  if (saved?.status !== "ok") fail(`боты: ${saved?.status ?? "нет ответа"}`);
+  ok(`боты в Vault: клиента @${clientUsername}${cabinetUsername ? `, кабинета @${cabinetUsername}` : " (он же бот кабинета)"}`);
 
   // ─── 3. Настройки ───────────────────────────────────────────────
+  // client_bot_username уже записал owner_set_salon_bots.
   const hasSettings = await must(
     "settings",
-    db.from("settings").select("salon_id, client_bot_username").eq("salon_id", salon.id).maybeSingle()
+    db.from("settings").select("salon_id").eq("salon_id", salon.id).maybeSingle()
   );
-  // Логин бота клиента (settings.client_bot_username) — для ссылки-
-  // приглашения t.me/<бот>?start=c_<код>. Только если его ещё нет.
   const settings = { ...plan.settings };
-  if (!hasSettings?.client_bot_username) {
-    const botName = await botUsername(plan.bots.client);
-    if (botName) settings.client_bot_username = botName;
-    else note("логин бота клиента не получен (getMe) — мастер укажет его в «Настройках»");
-  }
   if (hasSettings) {
     await must("settings: обновление", db.from("settings").update(settings).eq("salon_id", salon.id));
     ok(`настройки обновлены: ${Object.keys(settings).join(", ")}`);
@@ -261,6 +223,7 @@ async function main() {
         salon_id: salon.id,
         working_hours: DEFAULT_WORKING_HOURS,
         time_of_day: DEFAULT_TIME_OF_DAY,
+        client_bot_username: clientUsername,
         ...settings,
       })
     );
@@ -302,68 +265,42 @@ async function main() {
       roleDone = true;
     }
   } else {
-    note("роль: нет master.telegramId — укажите его и запустите ещё раз после первого входа мастера");
+    note("роль: нет master.telegramId — выдайте мастеру ссылку из консоли владельцев («Ссылка для мастера»)");
   }
 
   // ─── 6. Telegram ────────────────────────────────────────────────
-  async function bot(token, method, body) {
-    let res;
-    try {
-      res = await fetch(`${API_URL}/bot${token}/${method}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      fail(`Telegram ${method}: нет связи`);
-    }
-    const json = await res.json().catch(() => ({}));
-    if (!json.ok) fail(`Telegram ${method}: ${json.description ?? res.status}`);
-  }
-
-  const clientUrl = plan.telegram.appUrl ? salonAppUrl(plan.telegram.appUrl, plan.slug) : "";
-  const cabinetUrl = plan.telegram.appUrl
-    ? salonAppUrl(plan.telegram.appUrl, plan.slug, { cabinet: true })
-    : "";
-
-  if (clientUrl) {
-    await bot(plan.bots.client, "setChatMenuButton", {
-      menu_button: { type: "web_app", text: "Записаться", web_app: { url: clientUrl } },
+  if (plan.telegram.webhookUrl || plan.telegram.appUrl) {
+    const rows = await must("salon_bot_tokens", db.rpc("salon_bot_tokens", { p_id: salon.id }));
+    const t = rows?.[0];
+    if (!t?.client) fail("боты: в Vault не нашлись — запустите ещё раз");
+    const r = await setupSalonBots({
+      ...tg,
+      tokens: { client: t.client, cabinet: t.cabinet },
+      slug: plan.slug,
+      webhookSecret: t.webhook_secret,
+      webhookBase: plan.telegram.webhookUrl,
+      appUrl: plan.telegram.appUrl,
     });
-    ok("бот клиента: кнопка меню «Записаться»");
-    if (plan.bots.cabinet) {
-      await bot(plan.bots.cabinet, "setChatMenuButton", {
-        menu_button: { type: "web_app", text: "Кабинет", web_app: { url: cabinetUrl } },
-      });
-      ok("бот кабинета: кнопка меню «Кабинет»");
-    }
-  }
-
-  if (plan.telegram.webhookUrl) {
-    const hook = new URL(plan.telegram.webhookUrl);
-    hook.searchParams.set("salon", plan.slug);
-    // Без language_code — для всех языков интерфейса, как setup-client-bot.mjs.
-    await bot(plan.bots.client, "setMyDescription", { description: BOT_DESCRIPTION });
-    await bot(plan.bots.client, "setMyShortDescription", { short_description: BOT_SHORT_DESCRIPTION });
-    await bot(plan.bots.client, "setMyCommands", { commands: BOT_COMMANDS });
-    await bot(plan.bots.client, "setWebhook", {
-      url: hook.toString(),
-      secret_token: webhookSecret,
-      allowed_updates: ["message", "callback_query"],
-      drop_pending_updates: true,
-    });
-    ok("бот клиента: описание, команды и вебхук");
+    await must(
+      "owner_bot_setup_result",
+      db.rpc("owner_bot_setup_result", { p_id: salon.id, p_ok: r.ok, p_error: r.ok ? "" : r.error })
+    );
+    if (!r.ok) fail(`Telegram: ${r.error}`);
+    const steps = [plan.telegram.webhookUrl && "описание, команды и вебхук", plan.telegram.appUrl && "кнопки меню"];
+    ok(`Telegram: ${steps.filter(Boolean).join(", ")}`);
   }
 
   // ─── Итог ───────────────────────────────────────────────────────
   console.log("");
   ok(`мастер «${plan.settings.master_name}» — салон «${plan.slug}» (id ${salon.id})`);
-  if (clientUrl) {
-    note(`мини-апп клиента: ${clientUrl}`);
-    note(`кабинет:          ${cabinetUrl}${plan.bots.cabinet ? "" : "  (один бот — открывать по этой ссылке)"}`);
-    note("тот же адрес можно задать и в @BotFather → Bot Settings → Configure Mini App");
+  if (plan.telegram.appUrl) {
+    note(`мини-апп клиента: ${salonAppUrl(plan.telegram.appUrl, plan.slug)}`);
+    note(
+      `кабинет:          ${salonAppUrl(plan.telegram.appUrl, plan.slug, { cabinet: true })}` +
+        (plan.bots.cabinet ? "" : "  (один бот — открывать по этой ссылке)")
+    );
   } else {
-    note(`telegram.appUrl не задан — адреса мини-аппов в @BotFather задайте сами, с ?salon=${plan.slug}`);
+    note("telegram.appUrl не задан — кнопки меню ботов не настроены (консоль владельцев → «Повторить настройку»)");
   }
-  if (!roleDone) note("осталось: мастер открывает кабинет → запуск ещё раз (выдаст роль)");
+  if (!roleDone) note("осталось: роль мастера — ссылка из консоли владельцев или master.telegramId");
 }

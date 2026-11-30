@@ -80,7 +80,7 @@ async function findSalon(slug: string): Promise<{ id: number; tokens: string[]; 
   if (!res.data) return null;
   return {
     id: res.data.id,
-    tokens: signInTokens(salonBots(res.data.slug)),
+    tokens: signInTokens(await salonBots(res.data.slug)),
     disabled: res.data.disabled_at !== null,
   };
 }

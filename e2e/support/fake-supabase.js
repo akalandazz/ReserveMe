@@ -15,6 +15,7 @@
 // (telegram-web-app.js, Google Fonts), обрывается — как в браузере без
 // сети, где window.Telegram и так undefined.
 
+import { randomUUID } from "node:crypto";
 import { analyticsReport, parseRange } from "../../supabase/functions/_shared/analytics.js";
 import { POLICY_VERSION } from "../../supabase/functions/_shared/consent.js";
 import { monthKeys, ownerReport, parseOwnerAction } from "../../supabase/functions/_shared/owner.js";
@@ -312,12 +313,26 @@ export async function installFakeSupabase(page) {
     failAnalytics: null,
     owners: new Set([OWNER.telegramId]),
     ownerRows: ownerRows(),
-    // Что «есть в SALON_BOTS» у салонов (да/нет, как у настоящей): у main и
-    // beta — всё, у gamma — ничего.
+    // Боты салонов, как их видит настоящая (без токенов): main — уже в
+    // Vault и настроен, beta — ещё в старом секрете SALON_BOTS, у gamma
+    // ботов нет.
     ownerBots: {
-      main: { client: true, cabinet: true, webhook: true },
-      beta: { client: true, cabinet: false, webhook: true },
+      main: {
+        client: true,
+        cabinet: true,
+        webhook: true,
+        source: "vault",
+        clientUsername: "main_book_bot",
+        cabinetUsername: "main_cab_bot",
+        setupOk: true,
+        setupError: "",
+      },
+      beta: { client: true, cabinet: false, webhook: true, source: "env" },
     },
+    // Открытые ссылки для мастера по id салона; ownerSetupFails — настройка
+    // ботов в Telegram «не удаётся».
+    ownerLinks: {},
+    ownerSetupFails: false,
     ownerActions: [],
     failOwner: null,
     failOwnerAction: null,
@@ -688,7 +703,21 @@ async function handle(route, state) {
       if (state.failOwnerAction) return json(409, { error: state.failOwnerAction });
       const rows = state.ownerRows;
       const row = rows.find((r) => r.salon_id === a.salonId);
-      if (a.action === "create") {
+      const setupResult = () =>
+        state.ownerSetupFails
+          ? { setupOk: false, setupError: "setWebhook: 400 Bad Request: bad webhook" }
+          : { setupOk: true, setupError: "" };
+      if (a.action === "import_env_bots") {
+        const imported = [];
+        for (const r of rows) {
+          const b = state.ownerBots[r.slug];
+          if (b?.client && b.source !== "vault") {
+            Object.assign(b, { source: "vault", clientUsername: `${r.slug}_book_bot`, setupOk: null, setupError: "" });
+            imported.push(r.slug);
+          }
+        }
+        result = { action: a.action, imported, failed: [] };
+      } else if (a.action === "create") {
         if (rows.some((r) => r.slug === a.slug)) return json(409, { error: "slug_taken" });
         const id = Math.max(0, ...rows.map((r) => r.salon_id)) + 1;
         rows.push({
@@ -708,8 +737,36 @@ async function handle(route, state) {
         result = { action: a.action, salonId: id };
       } else {
         if (!row) return json(404, { error: "not_found" });
+        const bots = state.ownerBots[row.slug];
         if (a.action === "set_master") {
           row.master_expected = a.masterTelegramId !== null;
+        } else if (a.action === "set_bots") {
+          // Telegram не принял токен — у подделки это «:bad…» после id.
+          if (/:bad/.test(a.client)) return json(400, { error: "bad_token", field: "client" });
+          if (/:bad/.test(a.cabinet)) return json(400, { error: "bad_token", field: "cabinet" });
+          // Бот другого салона — тот же id, что у бота main (111111).
+          const taken = (t) => t && row.slug !== "main" && t.startsWith("111111:");
+          if (taken(a.client) || taken(a.cabinet)) return json(409, { error: "bot_taken" });
+          state.ownerBots[row.slug] = {
+            client: true,
+            cabinet: Boolean(a.cabinet),
+            webhook: true,
+            source: "vault",
+            clientUsername: `${row.slug}_book_bot`,
+            cabinetUsername: a.cabinet ? `${row.slug}_cab_bot` : "",
+            ...setupResult(),
+          };
+          result = { action: a.action, salonId: a.salonId, setup: state.ownerSetupFails ? "partial" : "ok" };
+        } else if (a.action === "sync_bots") {
+          if (!bots?.client) return json(409, { error: "no_bots" });
+          Object.assign(bots, setupResult());
+        } else if (a.action === "master_link") {
+          if (!bots?.client) return json(409, { error: "no_bots" });
+          const code = randomUUID().replace(/-/g, "");
+          state.ownerLinks[row.salon_id] = {
+            url: `https://t.me/${bots.clientUsername || `${row.slug}_book_bot`}?start=m_${code}`,
+            expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+          };
         } else if (a.action === "disable") {
           row.disabled_at ??= new Date().toISOString();
         } else if (a.action === "enable") {
@@ -720,7 +777,7 @@ async function handle(route, state) {
           if (row.slug !== a.slug) return json(400, { error: "slug_mismatch" });
           state.ownerRows = rows.filter((r) => r !== row);
         }
-        result = { action: a.action, salonId: a.salonId };
+        result ??= { action: a.action, salonId: a.salonId };
       }
       state.ownerActions.push({ telegramId: tgId, ...a });
     }
@@ -734,7 +791,9 @@ async function handle(route, state) {
       rows: rowsNow,
       now: { day: localDay(), min: 600 },
       bots: (slug) => state.ownerBots[slug],
-      botSlugs: Object.keys(state.ownerBots),
+      links: (id) => state.ownerLinks[id],
+      // Старый секрет SALON_BOTS — только боты не из Vault.
+      botSlugs: Object.keys(state.ownerBots).filter((s) => state.ownerBots[s].source !== "vault"),
     });
     return json(200, result ? { ...report, result } : report);
   }

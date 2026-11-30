@@ -6,6 +6,7 @@
 // Отчёт строится из строк owner_overview() (schema.sql): там месяцы только
 // с записями, здесь — ровно OWNER_MONTHS подряд, пустые нулями.
 
+import { BOT_TOKEN } from "./bot-setup.js";
 import { SLUG } from "./salon-bots.js";
 
 /** Сколько месяцев показывает консоль, включая текущий. */
@@ -36,8 +37,13 @@ function telegramId(v) {
  *   { ok: true, action: "set_master", salonId, masterTelegramId };
  *   { ok: true, action: "disable" | "enable", salonId };
  *   { ok: true, action: "purge", salonId, slug };
+ *   { ok: true, action: "set_bots", salonId, client, cabinet } — токены
+ *     ботов (cabinet "" — кабинет открывает бот клиента);
+ *   { ok: true, action: "sync_bots" | "master_link", salonId };
+ *   { ok: true, action: "import_env_bots" } — перенести SALON_BOTS в Vault;
  *   { ok: false, field } — что не так (ответ 400 bad_request).
  * Проверки — те же, что в owner_* (schema.sql); база проверит ещё раз.
+ * В field — только имя поля, никогда не значение (там может быть токен).
  */
 export function parseOwnerAction(body) {
   const action = body?.action ?? "overview";
@@ -46,7 +52,19 @@ export function parseOwnerAction(body) {
 
   switch (action) {
     case "overview":
+    case "import_env_bots":
       return { ok: true, action };
+    case "set_bots": {
+      if (!id()) return bad("salonId");
+      const client = typeof body?.client === "string" ? body.client.trim() : "";
+      if (!BOT_TOKEN.test(client)) return bad("client");
+      const cabinet = typeof body?.cabinet === "string" ? body.cabinet.trim() : "";
+      if (cabinet && !BOT_TOKEN.test(cabinet)) return bad("cabinet");
+      return { ok: true, action, salonId: id(), client, cabinet: cabinet === client ? "" : cabinet };
+    }
+    case "sync_bots":
+    case "master_link":
+      return id() ? { ok: true, action, salonId: id() } : bad("salonId");
     case "create": {
       const slug = typeof body?.slug === "string" ? body.slug.trim() : "";
       if (!SLUG.test(slug)) return bad("slug");
@@ -147,16 +165,28 @@ export function delta(cur, prev) {
  * Строки owner_overview() → ответ /api/owner.
  *   now — { day: 'ГГГГ-ММ-ДД', min } по Тбилиси (wallClock в analytics.js);
  *   months — сколько месяцев (по умолчанию OWNER_MONTHS);
- *   bots — slug → { client, cabinet, webhook } (да/нет, без токенов) или
- *     undefined — что о ботах салона есть в секрете SALON_BOTS;
+ *   bots — (slug, id) → что о ботах салона известно, без токенов, или
+ *     undefined — ботов нет: { client, cabinet, webhook } (да/нет) и, если
+ *     боты в Vault, source: "vault", clientUsername, cabinetUsername,
+ *     setupOk (null — настройка не проводилась), setupError; из старого
+ *     секрета SALON_BOTS — source: "env" (или source нет);
+ *   links — id → открытая ссылка для мастера { url, expiresAt } или undefined;
  *   botSlugs — все slug из SALON_BOTS: те, у кого нет салона, — orphanBots
- *     (остались после удаления салона; убрать из секрета руками).
+ *     (остались после удаления салона; убрать из секрета руками); салоны,
+ *     что ещё читают ботов оттуда, — envSalons (перенести в Vault).
  * «Записи» месяца (bookings) — все, кроме отменённых: заявки, которые ещё
  * ждут мастера, в счёт идут, отмены — нет. Порядок салонов — как пришёл
  * (по id); как сортировать, решает экран. Итоги (totals) — без
  * отключённых салонов; сколько их — totals.disabled.
  */
-export function ownerReport({ rows, now, months = OWNER_MONTHS, bots = () => undefined, botSlugs = [] }) {
+export function ownerReport({
+  rows,
+  now,
+  months = OWNER_MONTHS,
+  bots = () => undefined,
+  links = () => undefined,
+  botSlugs = [],
+}) {
   const keys = monthKeys(now.day, months);
   const salons = (Array.isArray(rows) ? rows : []).map((r) => {
     const byMonth = new Map((Array.isArray(r.months) ? r.months : []).map((m) => [m?.month, m]));
@@ -168,7 +198,8 @@ export function ownerReport({ rows, now, months = OWNER_MONTHS, bots = () => und
       name: [str(p?.first_name), str(p?.last_name)].filter(Boolean).join(" "),
       lastLoginAt: str(p?.last_login_at) || null,
     }));
-    const b = bots(str(r.slug));
+    const b = bots(str(r.slug), Number(r.salon_id));
+    const link = links(Number(r.salon_id));
     return {
       id: Number(r.salon_id),
       slug: str(r.slug),
@@ -186,7 +217,18 @@ export function ownerReport({ rows, now, months = OWNER_MONTHS, bots = () => und
       disabledAt: str(r.disabled_at) || null,
       masterExpected: r.master_expected === true,
       masterJoined: r.master_joined === true,
-      bots: { client: Boolean(b?.client), cabinet: Boolean(b?.cabinet), webhook: Boolean(b?.webhook) },
+      bots: {
+        client: Boolean(b?.client),
+        cabinet: Boolean(b?.cabinet),
+        webhook: Boolean(b?.webhook),
+        // Где лежат токены: "vault" (консоль), "env" (старый SALON_BOTS), null — нигде.
+        source: b?.client ? (b.source === "vault" ? "vault" : "env") : null,
+        clientUsername: str(b?.clientUsername),
+        cabinetUsername: str(b?.cabinetUsername),
+        setupOk: typeof b?.setupOk === "boolean" ? b.setupOk : null,
+        setupError: str(b?.setupError),
+      },
+      masterLink: link?.url ? { url: str(link.url), expiresAt: str(link.expiresAt) || null } : null,
     };
   });
 
@@ -220,5 +262,7 @@ export function ownerReport({ rows, now, months = OWNER_MONTHS, bots = () => und
     },
     salons,
     orphanBots,
+    // Салоны, чьи боты ещё в SALON_BOTS: консоль предлагает «Перенести».
+    envSalons: salons.filter((x) => x.bots.source === "env").map((x) => x.slug),
   };
 }

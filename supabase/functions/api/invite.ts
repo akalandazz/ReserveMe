@@ -40,7 +40,7 @@ async function sendByBot(code: string) {
     .select("slug")
     .eq("id", to.salon_id)
     .maybeSingle();
-  const token = salon ? clientBotToken(salon.slug) : "";
+  const token = salon ? await clientBotToken(salon.slug) : "";
   if (view?.[0]?.status !== "open" || !token) return false;
 
   try {

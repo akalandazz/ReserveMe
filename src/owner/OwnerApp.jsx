@@ -1,12 +1,13 @@
 // Консоль владельцев мини-аппа: список мастеров, карточка мастера и
 // «Новый мастер». Данные и действия — /api/owner (api.js) по подписанному
 // initData бота консоли; ответ действия — сразу новая сводка. Подключить,
-// отключить, включить, удалить мастера — manage.jsx; токенов ботов консоль
-// не берёт. Навигация — экраны в состоянии, без роутера; нативная
-// BackButton (или своя кнопка в браузере) возвращает к списку.
+// отключить, включить, удалить мастера, его боты и ссылка — manage.jsx.
+// Навигация — экраны в состоянии, без роутера; нативная
+// BackButton (или своя кнопка в браузере) возвращает к списку. Токены ботов
+// мастера принимает только форма в manage.jsx; сюда они не возвращаются.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { errorCopy, fetchOverview, ownerAction } from "./api.js";
+import { actionErrorText, errorCopy, fetchOverview, ownerAction } from "./api.js";
 import { Manage, NewMaster, Setup } from "./manage.jsx";
 import { setupDone } from "./salon.js";
 import { MonthChart, Sparkline } from "./charts.jsx";
@@ -165,6 +166,7 @@ export default function OwnerApp() {
       onRefresh={load}
       onOpen={open}
       onCreate={startCreate}
+      onAction={act}
     />
   );
 }
@@ -182,7 +184,7 @@ function BackLink({ onBack }) {
 
 /* ─── Список ─────────────────────────────────────────────────── */
 
-function MasterList({ data, at, busy, notice, onRefresh, onOpen, onCreate }) {
+function MasterList({ data, at, busy, notice, onRefresh, onOpen, onCreate, onAction }) {
   const cur = data.months[data.months.length - 1];
   const prev = data.months[data.months.length - 2];
   const t = data.totals;
@@ -228,6 +230,8 @@ function MasterList({ data, at, busy, notice, onRefresh, onOpen, onCreate }) {
           </p>
         </div>
       </section>
+
+      <EnvImport slugs={data.envSalons ?? []} onAction={onAction} />
 
       {orphans.length > 0 && (
         <div className="notice notice-block" role="note">
@@ -278,6 +282,43 @@ function MasterList({ data, at, busy, notice, onRefresh, onOpen, onCreate }) {
   );
 }
 
+/**
+ * Боты части мастеров ещё в старом секрете SALON_BOTS: одна кнопка
+ * переносит их в консоль (Vault) с теми же токенами — вход и вебхук
+ * продолжают работать. После переноса секрет можно убрать.
+ */
+function EnvImport({ slugs, onAction }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!slugs.length) return null;
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    const res = await onAction("import_env_bots", {});
+    setBusy(false);
+    if (!res.ok) setError(actionErrorText(res.code, res.field));
+    else if (res.data.result?.failed?.length) {
+      setError(`Не перенеслись: ${res.data.result.failed.map((f) => `«${f.slug}»`).join(", ")}.`);
+    }
+  };
+  return (
+    <div className="notice notice-block" role="note">
+      <p>
+        Боты {slugs.map((s) => `«${s}»`).join(", ")} ещё в секрете SALON_BOTS. Перенесите их в консоль — тогда
+        ими можно управлять отсюда, а секрет — убрать.
+      </p>
+      <button type="button" className="text-btn" disabled={busy} aria-busy={busy} onClick={run}>
+        {busy ? "Переносим…" : "Перенести"}
+      </button>
+      {error && (
+        <p className="form-error inline-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Подпись под именем. Без имени мастера заголовок — slug, и второй раз его не пишем. */
 function handleOf(s) {
   if (s.username) return `@${s.username}`;
@@ -289,6 +330,8 @@ function handleOf(s) {
 function statusOf(s) {
   if (s.disabledAt) return `отключён · ${handleOf(s)}`;
   if (!s.bots.client) return `боты не подключены · ${handleOf(s)}`;
+  if (s.bots.setupOk === false) return `ошибка настройки ботов · ${handleOf(s)}`;
+  if (!s.masters.length) return `мастер ещё не вошла · ${handleOf(s)}`;
   return handleOf(s);
 }
 

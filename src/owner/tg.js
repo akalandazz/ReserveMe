@@ -45,6 +45,14 @@ export function openChat(username) {
   else window.open(url, "_blank", "noopener");
 }
 
+/** «Переслать» ссылку в Telegram (выбор чата); вне Telegram — вкладкой. */
+export function shareLink(url, text) {
+  const share = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  const w = tg();
+  if (w?.openTelegramLink && atLeast("6.1")) w.openTelegramLink(share);
+  else window.open(share, "_blank", "noopener");
+}
+
 export function haptic() {
   const h = window.Telegram?.WebApp?.HapticFeedback;
   if (h && atLeast("6.1")) h.selectionChanged?.();

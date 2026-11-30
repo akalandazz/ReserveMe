@@ -41,7 +41,9 @@ export function fetchOverview(initData) {
 /**
  * Действие над салоном: "create" { slug, masterName, masterTelegramId },
  * "set_master" { salonId, masterTelegramId }, "disable" | "enable"
- * { salonId }, "purge" { salonId, slug }.
+ * { salonId }, "purge" { salonId, slug }, "set_bots" { salonId, client,
+ * cabinet }, "sync_bots" | "master_link" { salonId }, "import_env_bots".
+ * Токены уходят только в теле этого запроса — в ответе их нет.
  */
 export function ownerAction(initData, action, payload) {
   return post({ ...payload, initData, action }, ACTION_TIMEOUT_MS);
@@ -80,10 +82,26 @@ export function actionErrorText(code, field) {
       return "Этого мастера уже нет — обновите список.";
     case "protected":
       return "Основного мастера удалить нельзя.";
+    case "bot_taken":
+      return "Этот бот уже подключён к другому мастеру — у каждого мастера свои боты.";
+    case "owner_bot":
+      return "Это бот консоли владельцев — мастеру нужен свой бот.";
+    case "no_bots":
+      return "Сначала подключите бота клиента.";
+    case "no_bot_username":
+      return "Telegram не принял токен бота клиента — замените токены ботов.";
+    case "telegram_unreachable":
+      return "Telegram не ответил — попробуйте ещё раз.";
+    case "bad_token":
+      return field === "cabinet"
+        ? "Telegram не принял токен бота кабинета — проверьте, что он скопирован целиком."
+        : "Telegram не принял токен бота клиента — проверьте, что он скопирован целиком.";
     case "bad_request":
       if (field === "slug") return "Адрес: латиница, цифры и «-», от 2 до 32 символов.";
       if (field === "masterName") return "Имя: от 1 до 40 символов.";
       if (field === "masterTelegramId") return "Telegram id — только цифры.";
+      if (field === "client") return "Токен бота клиента — вида 123456789:AAE… от @BotFather.";
+      if (field === "cabinet") return "Токен бота кабинета — вида 123456789:AAE… от @BotFather.";
       return "Проверьте поля.";
     case "expired":
       return "Вход устарел — закройте консоль и откройте её заново.";

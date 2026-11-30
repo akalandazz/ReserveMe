@@ -11,12 +11,14 @@
 // всегда 200 (кроме чужого секрета): иначе Telegram будет повторять апдейт.
 //
 // Салоны: у каждого салона свой бот клиента и свой вебхук —
-// …/api/bot?salon=<slug>. Токен бота и secret_token вебхука — из секрета
-// SALON_BOTS (client, webhook_secret этого салона; _shared/server.ts),
+// …/api/bot?salon=<slug>. Токен бота и secret_token вебхука — из Vault
+// (или старого секрета SALON_BOTS; salonBots() в _shared/server.ts),
 // настройки — его строка settings. Без ?salon — салон 1.
 //
 // Приглашение — через bot_client_invite / bot_answer_client_invite
-// (schema.sql): база запоминает, кто ответил. Остальное бот не сохраняет.
+// (schema.sql): база запоминает, кто ответил. Ссылка для мастера из
+// консоли владельцев ("/start m_<код>") — bot_claim_master. Остальное
+// бот не сохраняет.
 // В логи — ни токена, ни chat id, ни текстов, ни кодов.
 
 import {
@@ -25,6 +27,8 @@ import {
   inviteAnswerReplies,
   inviteStartReplies,
   inviteUpdate,
+  masterClaimReplies,
+  masterClaimUpdate,
 } from "../_shared/client-bot.js";
 import {
   API_URL,
@@ -33,6 +37,7 @@ import {
   SLUG,
   admin,
   appUrlFor,
+  cabinetUrlFor,
   env,
   salonBots,
   sameSecret,
@@ -56,7 +61,7 @@ async function loadBot(slug: string): Promise<Bot | null> {
     .maybeSingle();
   if (error) console.error("bot: salons:", error.code ?? "error");
   if (!data) return null;
-  const bots = salonBots(data.slug);
+  const bots = await salonBots(data.slug);
   return bots?.client && bots.webhookSecret
     ? {
         salonId: data.id,
@@ -159,6 +164,22 @@ export async function handleBot(req: Request): Promise<Response> {
   }
 
   const appUrl = appUrlFor(bot.slug);
+
+  // Ссылка для мастера из консоли владельцев — "/start m_<код>".
+  const claim = masterClaimUpdate(update);
+  if (claim) {
+    const { data, error } = await admin.rpc("bot_claim_master", {
+      p_salon: bot.salonId,
+      p_code: claim.code,
+      p_telegram_id: claim.telegramId,
+    });
+    if (error) console.error("bot: bot_claim_master:", error.code ?? "error");
+    const result = error || typeof data !== "string" ? null : data;
+    for (const { method, body } of masterClaimReplies(claim, result, { cabinetUrl: cabinetUrlFor(bot.slug) })) {
+      await call(bot.token, method, body);
+    }
+    return ok();
+  }
 
   // Приглашение мастера — раньше меню: "/start c_<код>" — тоже /start.
   const intent = inviteUpdate(update);

@@ -924,6 +924,37 @@ li.is-off .spark {
   color: var(--bad);
 }
 
+.mark.wait {
+  color: var(--ink-2);
+}
+
+/* Ссылка для мастера: адрес целиком (выделяется одним касанием) и кнопки. */
+.master-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.link-url {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.inline-error {
+  margin: 6px 0 0;
+}
+
+.form-actions {
+  margin: 12px 16px 0;
+}
+
+.form-actions .btn-primary {
+  width: auto;
+  flex: 1 1 auto;
+}
+
 .text-btn.inline {
   align-self: flex-start;
   min-height: 36px;

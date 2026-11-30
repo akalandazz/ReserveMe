@@ -102,7 +102,7 @@ export async function handleMasterNotify(req: Request): Promise<Response> {
       .not("telegram_id", "is", null),
   ]);
   if (mErr) console.error("master-notify: profiles.select:", mErr.code ?? "error");
-  const token = salon ? cabinetBotToken(salon.slug) : "";
+  const token = salon ? await cabinetBotToken(salon.slug) : "";
   if (!token || !masters?.length) return json(200, { sent: false });
 
   const body = masterNotifyMessage(row);

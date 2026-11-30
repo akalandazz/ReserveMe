@@ -464,10 +464,11 @@ alter table public.salons add constraint salons_master_telegram_id_check
   check (master_telegram_id is null or master_telegram_id > 0);
 
 -- Боты салона (токены ботов клиента и кабинета, secret_token вебхука) —
--- не в базе, а в секрете функций SALON_BOTS: JSON по slug салона
--- (supabase/functions/_shared/salon-bots.js). Так токены не попадают ни в
--- бэкапы и дампы базы, ни в SQL Editor, ни к тому, у кого окажется
--- service-role ключ. Там же проверяется «один бот — один салон».
+-- в Supabase Vault (зашифрованы), их подключает консоль владельцев
+-- (owner_set_salon_bots и public.salon_bot_secrets ниже, в блоке консоли).
+-- Старый путь — секрет функций SALON_BOTS (JSON по slug,
+-- supabase/functions/_shared/salon-bots.js) — функции читают, пока у
+-- салона нет строки в Vault: перенос — «Перенести из SALON_BOTS» в консоли.
 --
 -- Раньше они лежали в public.salon_bots. Таблица удаляется, только когда
 -- пуста, чтобы повторный запуск схемы не стёр токены, которых ещё нет в
@@ -3031,12 +3032,15 @@ grant execute on function public.owner_overview(integer) to service_role;
 create table if not exists public.owner_actions (
   id          bigint generated always as identity primary key,
   telegram_id bigint,
-  action      text not null check (action in ('create', 'set_master', 'disable', 'enable', 'purge')),
+  action      text not null,
   salon_id    smallint not null,
   slug        text not null,
   details     jsonb not null default '{}'::jsonb,
   at          timestamptz not null default now()
 );
+alter table public.owner_actions drop constraint if exists owner_actions_action_check;
+alter table public.owner_actions add constraint owner_actions_action_check
+  check (action in ('create', 'set_master', 'disable', 'enable', 'purge', 'set_bots', 'master_link'));
 alter table public.owner_actions enable row level security;
 revoke all on public.owner_actions from anon, authenticated;
 
@@ -3085,8 +3089,8 @@ create trigger profiles_grant_master
 --  Салон и строка settings (график пн–пт 10–19 — тот же, что
 --  DEFAULT_WORKING_HOURS в scripts/master-config.mjs) одной транзакцией.
 --  id — из salons_id_seq: id удалённого салона не повторяется.
---  Токены ботов сюда не попадают — они в секрете SALON_BOTS (add-master
---  или Dashboard). Занятый slug — 23505. → id салона.
+--  Боты — отдельным шагом (owner_set_salon_bots). Занятый slug — 23505.
+--  → id салона.
 create or replace function public.owner_create_salon(
   p_slug               text,
   p_master_name        text,
@@ -3218,8 +3222,9 @@ $$;
 --    P0002 — нет салона; 55000 — салон не отключён (сначала «Отключить»);
 --    22000 — slug не совпал (подтверждение); 42501 — салон 1 (его
 --    заново посеял бы schema.sql).
---  Токены ботов салона остаются в SALON_BOTS — их убирают там руками
---  (консоль показывает такие записи).
+--  Токены ботов салона в Vault удаляются вместе с ним; вебхук у бота
+--  снимает api/owner (до вызова). Запись в старом секрете SALON_BOTS
+--  остаётся — её убирают там руками (консоль показывает такие записи).
 create or replace function public.owner_purge_salon(
   p_id   smallint,
   p_slug text,
@@ -3271,6 +3276,7 @@ begin
   get diagnostics na = row_count;
   -- Аккаунт без auth.users не бывает (каскад), но на всякий случай.
   delete from public.profiles        where salon_id = s.id;
+  perform public.salon_bot_secrets_drop(s.id);
   delete from public.salons          where id = s.id;
   -- id, вставленный мимо последовательности, тоже больше не выдаём.
   perform setval('public.salons_id_seq',
@@ -3282,6 +3288,387 @@ begin
   return jsonb_build_object('bookings', nb, 'clients', nc, 'accounts', na);
 end
 $$;
+
+-- ═══════════════════════════════════════════════════════════════
+--  Боты салона в Supabase Vault — подключает консоль владельцев
+--
+--  Токены ботов клиента и кабинета и secret_token вебхука бота клиента
+--  лежат в vault.secrets (зашифрованы ключом проекта; в дампе — шифртекст)
+--  под именами salon_bot:<id салона>:client|cabinet|webhook. Здесь —
+--  только ссылки на них и то, что о ботах можно показать: id бота (число
+--  до «:» в токене), логин, итог настройки в Telegram. Пишет только
+--  owner_set_salon_bots (api/owner после getMe), читают только
+--  salon_bot_tokens* (Edge Functions). Всё — service role: RLS включён,
+--  политик нет, у anon/authenticated прав нет. Токен расшифрует любой,
+--  у кого есть service-role ключ, — как и раньше секрет функций SALON_BOTS
+--  (тот же ключ читает и все данные клиентов); в логи, ответы консоли и
+--  owner_actions токены не попадают.
+--
+--  Один бот — один салон: id бота уникален среди ВСЕХ ботов всех салонов
+--  (клиент одного не может быть кабинетом другого) — проверка в
+--  owner_set_salon_bots под advisory-блокировкой, плюс unique на колонках.
+--  Салоны без строки здесь ещё читают секрет SALON_BOTS (_shared/server.ts).
+-- ═══════════════════════════════════════════════════════════════
+
+create extension if not exists supabase_vault;
+
+create table if not exists public.salon_bot_secrets (
+  salon_id         smallint primary key references public.salons (id) on delete cascade,
+  client_bot_id    bigint not null unique check (client_bot_id > 0),
+  client_username  text not null default '' check (length(client_username) <= 64),
+  cabinet_bot_id   bigint unique check (cabinet_bot_id > 0),
+  cabinet_username text not null default '' check (length(cabinet_username) <= 64),
+  -- Итог настройки в Telegram (вебхук, кнопки меню, команды): null — не
+  -- проводилась (перенос из SALON_BOTS), true — всё ок, false — setup_error.
+  setup_ok         boolean,
+  setup_error      text not null default '' check (length(setup_error) <= 300),
+  setup_at         timestamptz,
+  updated_at       timestamptz not null default now(),
+  check (cabinet_bot_id is null or cabinet_bot_id <> client_bot_id)
+);
+alter table public.salon_bot_secrets enable row level security;
+revoke all on public.salon_bot_secrets from anon, authenticated;
+
+-- ─── Секреты Vault по имени (внутреннее, не RPC) ─────────────────
+--  Поиск по имени, а не по сохранённому id: повторный запуск и
+--  оборванная транзакция не оставят секрет-сироту с занятым именем.
+create or replace function public.salon_bot_secret_put(p_name text, p_value text)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  sid uuid;
+begin
+  -- Только свои имена: чужие секреты Vault (cron и т. п.) не трогаем.
+  if coalesce(p_name, '') !~ '^salon_bot:[0-9]+:(client|cabinet|webhook)$' then
+    raise exception 'не имя секрета бота салона' using errcode = '22023';
+  end if;
+  select s.id into sid from vault.secrets s where s.name = p_name;
+  if sid is null then
+    perform vault.create_secret(p_value, p_name);
+  else
+    perform vault.update_secret(sid, p_value, p_name);
+  end if;
+end
+$$;
+
+create or replace function public.salon_bot_secret_get(p_name text)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  -- Только свои имена: другие секреты Vault (cron и т. п.) отсюда не читаются.
+  select d.decrypted_secret from vault.decrypted_secrets d
+   where d.name = p_name
+     and p_name ~ '^salon_bot:[0-9]+:(client|cabinet|webhook)$'
+$$;
+
+-- Всё о ботах салона: строка и секреты. Зовёт owner_purge_salon.
+create or replace function public.salon_bot_secrets_drop(p_id smallint)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  delete from vault.secrets s where s.name like 'salon_bot:' || p_id || ':%';
+  delete from public.salon_bot_secrets b where b.salon_id = p_id;
+end
+$$;
+
+-- ─── owner_set_salon_bots(): подключить или заменить ботов ─────────
+--  Зовёт api/owner ПОСЛЕ getMe по каждому токену (бот существует, логин
+--  и id — от Telegram). p_cabinet пустой — кабинет открывается ботом
+--  клиента (прежний бот кабинета убирается). p_webhook_secret — новый
+--  secret_token; если бот клиента не сменился, остаётся прежний (вебхук
+--  уже на нём — замена кабинета вебхук не трогает). Логин бота клиента
+--  идёт и в settings.client_bot_username (ссылки-приглашения клиентам).
+--  p_owner_bot_id — id бота консоли: его в салон взять нельзя.
+--  Ответ — jsonb { status }:
+--    'ok'        — сохранено; + client_changed (вебхук ставить заново),
+--                  old_client_bot_id (прежний бот клиента, чтобы снять
+--                  с него вебхук) — или null;
+--    'not_found' — салона нет; 'bot_taken' — бот уже у другого салона;
+--    'owner_bot' — это бот консоли владельцев.
+--  Неверный формат — 22023. Журнал — owner_actions 'set_bots' с логинами
+--  ботов, без токенов.
+create or replace function public.owner_set_salon_bots(
+  p_id               smallint,
+  p_client           text,
+  p_client_username  text,
+  p_cabinet          text,
+  p_cabinet_username text,
+  p_webhook_secret   text,
+  p_owner_bot_id     bigint,
+  p_by               bigint default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  s          public.salons;
+  old        public.salon_bot_secrets;
+  client_id  bigint;
+  cabinet_id bigint;
+  -- Как TOKEN в _shared/salon-bots.js (настоящие — 35 символов после «:»).
+  token_re   constant text := '^[0-9]{1,19}:[A-Za-z0-9_-]{1,100}$';
+  user_re    constant text := '^[A-Za-z0-9_]{0,64}$';
+begin
+  if coalesce(p_client, '') !~ token_re then
+    raise exception 'токен бота клиента' using errcode = '22023';
+  end if;
+  if coalesce(p_cabinet, '') <> '' and p_cabinet !~ token_re then
+    raise exception 'токен бота кабинета' using errcode = '22023';
+  end if;
+  -- Как SECRET в _shared/salon-bots.js: перенос из SALON_BOTS сохраняет
+  -- прежний secret_token (вебхук уже на нём); новые — 43 символа.
+  -- (Длина отдельно: в регулярках Postgres повтор не больше 255.)
+  if coalesce(p_webhook_secret, '') !~ '^[A-Za-z0-9_-]+$' or length(p_webhook_secret) > 256 then
+    raise exception 'secret_token вебхука' using errcode = '22023';
+  end if;
+  if coalesce(p_client_username, '') !~ user_re or coalesce(p_cabinet_username, '') !~ user_re then
+    raise exception 'логин бота' using errcode = '22023';
+  end if;
+
+  client_id  := split_part(p_client, ':', 1)::bigint;
+  cabinet_id := nullif(split_part(coalesce(p_cabinet, ''), ':', 1), '')::bigint;
+  -- Тот же бот — значит, отдельного бота кабинета нет.
+  if cabinet_id = client_id then
+    cabinet_id := null;
+  end if;
+  if client_id = p_owner_bot_id or cabinet_id = p_owner_bot_id then
+    return jsonb_build_object('status', 'owner_bot');
+  end if;
+
+  -- Один подключающий за раз: проверка «бот свободен» и запись — без гонки.
+  perform pg_advisory_xact_lock(hashtext('salon_bot_secrets'));
+
+  select * into s from public.salons where id = p_id for update;
+  if not found then
+    return jsonb_build_object('status', 'not_found');
+  end if;
+  if exists (
+    select 1 from public.salon_bot_secrets b
+     where b.salon_id <> p_id
+       and (b.client_bot_id in (client_id, cabinet_id) or b.cabinet_bot_id in (client_id, cabinet_id))
+  ) then
+    return jsonb_build_object('status', 'bot_taken');
+  end if;
+
+  select * into old from public.salon_bot_secrets b where b.salon_id = p_id;
+
+  perform public.salon_bot_secret_put('salon_bot:' || p_id || ':client', p_client);
+  if cabinet_id is null then
+    delete from vault.secrets v where v.name = 'salon_bot:' || p_id || ':cabinet';
+  else
+    perform public.salon_bot_secret_put('salon_bot:' || p_id || ':cabinet', p_cabinet);
+  end if;
+  if old.salon_id is null or old.client_bot_id <> client_id then
+    perform public.salon_bot_secret_put('salon_bot:' || p_id || ':webhook', p_webhook_secret);
+  end if;
+
+  insert into public.salon_bot_secrets as b
+    (salon_id, client_bot_id, client_username, cabinet_bot_id, cabinet_username,
+     setup_ok, setup_error, setup_at, updated_at)
+  values
+    (p_id, client_id, coalesce(p_client_username, ''), cabinet_id,
+     case when cabinet_id is null then '' else coalesce(p_cabinet_username, '') end,
+     null, '', null, now())
+  on conflict (salon_id) do update
+    set client_bot_id    = excluded.client_bot_id,
+        client_username  = excluded.client_username,
+        cabinet_bot_id   = excluded.cabinet_bot_id,
+        cabinet_username = excluded.cabinet_username,
+        setup_ok         = null,
+        setup_error      = '',
+        setup_at         = null,
+        updated_at       = now();
+
+  if coalesce(p_client_username, '') <> '' then
+    update public.settings st set client_bot_username = p_client_username where st.salon_id = p_id;
+  end if;
+
+  insert into public.owner_actions (telegram_id, action, salon_id, slug, details)
+  values (p_by, 'set_bots', s.id, s.slug,
+          jsonb_build_object('client', coalesce(p_client_username, ''),
+                             'cabinet', case when cabinet_id is null then '' else coalesce(p_cabinet_username, '') end));
+
+  return jsonb_build_object(
+    'status', 'ok',
+    'client_changed', old.salon_id is null or old.client_bot_id <> client_id,
+    'old_client_bot_id', case when old.client_bot_id <> client_id then old.client_bot_id end);
+end
+$$;
+
+-- ─── owner_bot_setup_result(): итог настройки ботов в Telegram ────
+--  api/owner после setWebhook / setChatMenuButton / setMyCommands. Нет
+--  строки (салон ещё на SALON_BOTS) — ничего, false.
+create or replace function public.owner_bot_setup_result(p_id smallint, p_ok boolean, p_error text)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  update public.salon_bot_secrets b
+     set setup_ok = p_ok,
+         setup_error = case when p_ok then '' else left(coalesce(p_error, ''), 300) end,
+         setup_at = now()
+   where b.salon_id = p_id;
+  return found;
+end
+$$;
+
+-- ─── salon_bot_tokens(): токены ботов салона для Edge Functions ──
+--  По slug или по id (ровно одно из двух). Ни строки — у салона нет
+--  ботов в Vault (функции тогда смотрят в SALON_BOTS). cabinet — '' без
+--  отдельного бота кабинета.
+drop function if exists public.salon_bot_tokens(text, smallint);
+create or replace function public.salon_bot_tokens(p_slug text default null, p_id smallint default null)
+returns table (salon_id smallint, slug text, client text, cabinet text, webhook_secret text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select s.id, s.slug,
+         public.salon_bot_secret_get('salon_bot:' || s.id || ':client'),
+         case when b.cabinet_bot_id is null then ''
+              else coalesce(public.salon_bot_secret_get('salon_bot:' || s.id || ':cabinet'), '') end,
+         coalesce(public.salon_bot_secret_get('salon_bot:' || s.id || ':webhook'), '')
+    from public.salons s
+    join public.salon_bot_secrets b on b.salon_id = s.id
+   where (p_slug is not null and s.slug = p_slug)
+      or (p_slug is null and s.id = p_id)
+$$;
+
+-- ═══════════════════════════════════════════════════════════════
+--  Ссылка для мастера: t.me/<бот клиента>?start=m_<код>
+--
+--  Владелец не знает числового Telegram id мастера — и не должен. Консоль
+--  выдаёт одноразовую ссылку (7 дней); мастер открывает её, бот клиента
+--  получает "/start m_<код>" (api/bot) и bot_claim_master записывает её
+--  from.id в salons.master_telegram_id — дальше как owner_set_master:
+--  роль сразу или при первом входе (profiles_grant_master). Новая ссылка
+--  отменяет прежнюю неиспользованную. Только service role.
+-- ═══════════════════════════════════════════════════════════════
+create table if not exists public.master_claims (
+  code        text primary key check (code ~ '^[0-9a-f]{32}$'),
+  salon_id    smallint not null references public.salons (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null default now() + interval '7 days',
+  claimed_at  timestamptz,
+  telegram_id bigint
+);
+create index if not exists master_claims_salon_idx on public.master_claims (salon_id);
+alter table public.master_claims enable row level security;
+revoke all on public.master_claims from anon, authenticated;
+
+-- owner_create_master_claim(): новый код (прежний неиспользованный — в
+-- корзину). Нет салона — null.
+create or replace function public.owner_create_master_claim(p_id smallint, p_by bigint default null)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  s        public.salons;
+  new_code text := replace(gen_random_uuid()::text, '-', '');
+begin
+  select * into s from public.salons where id = p_id for update;
+  if not found then
+    return null;
+  end if;
+  delete from public.master_claims c where c.salon_id = p_id and c.claimed_at is null;
+  insert into public.master_claims (code, salon_id) values (new_code, p_id);
+  insert into public.owner_actions (telegram_id, action, salon_id, slug)
+  values (p_by, 'master_link', s.id, s.slug);
+  return new_code;
+end
+$$;
+
+-- bot_claim_master(): мастер открыла ссылку. Ответ:
+--   'claimed'     — Telegram id записан, роль — сразу или при первом входе;
+--   'already'     — этот же Telegram уже открывал эту ссылку;
+--   'other_salon' — аккаунт уже в другом салоне (один аккаунт — один
+--                   салон), ничего не изменилось;
+--   'invalid'     — кода нет, он чужого салона, просрочен, заменён или
+--                   уже использован другим.
+--  Салон — тот, чей бот получил апдейт (вебхук проверен его секретом).
+create or replace function public.bot_claim_master(p_salon smallint, p_code text, p_telegram_id bigint)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  c    public.master_claims;
+  prof public.profiles;
+begin
+  if p_telegram_id is null or p_telegram_id <= 0 then
+    return 'invalid';
+  end if;
+  select * into c from public.master_claims m
+   where m.salon_id = p_salon and m.code = p_code
+   for update;
+  if not found then
+    return 'invalid';
+  end if;
+  if c.claimed_at is not null then
+    return case when c.telegram_id = p_telegram_id then 'already' else 'invalid' end;
+  end if;
+  if c.expires_at < now() then
+    return 'invalid';
+  end if;
+  select * into prof from public.profiles p where p.telegram_id = p_telegram_id;
+  if prof.id is not null and prof.salon_id <> p_salon then
+    return 'other_salon';
+  end if;
+
+  update public.master_claims m set claimed_at = now(), telegram_id = p_telegram_id
+   where m.code = c.code;
+  -- Как owner_set_master: id — в салон, уже вошедший — роль сразу.
+  update public.salons s set master_telegram_id = p_telegram_id where s.id = p_salon;
+  update public.profiles p set role = 'master'
+   where p.salon_id = p_salon and p.telegram_id = p_telegram_id and p.role <> 'master';
+  insert into public.owner_actions (telegram_id, action, salon_id, slug, details)
+  select null, 'set_master', s.id, s.slug, '{"via": "link"}'::jsonb
+    from public.salons s where s.id = p_salon;
+  return 'claimed';
+end
+$$;
+
+-- Внутренние помощники — и service role их напрямую не зовёт (по умолчанию
+-- Supabase даёт ей execute на всё в public): только из функций выше.
+revoke all on function public.salon_bot_secret_put(text, text)  from public, anon, authenticated, service_role;
+revoke all on function public.salon_bot_secret_get(text)        from public, anon, authenticated, service_role;
+revoke all on function public.salon_bot_secrets_drop(smallint)  from public, anon, authenticated, service_role;
+revoke all on function public.owner_set_salon_bots(smallint, text, text, text, text, text, bigint, bigint)
+  from public, anon, authenticated;
+revoke all on function public.owner_bot_setup_result(smallint, boolean, text) from public, anon, authenticated;
+revoke all on function public.salon_bot_tokens(text, smallint)            from public, anon, authenticated;
+revoke all on function public.owner_create_master_claim(smallint, bigint) from public, anon, authenticated;
+revoke all on function public.bot_claim_master(smallint, text, bigint)    from public, anon, authenticated;
+-- Только то, что зовут Edge Functions; put/get/drop — изнутри функций выше.
+grant execute on function public.owner_set_salon_bots(smallint, text, text, text, text, text, bigint, bigint)
+  to service_role;
+grant execute on function public.owner_bot_setup_result(smallint, boolean, text) to service_role;
+grant execute on function public.salon_bot_tokens(text, smallint)            to service_role;
+grant execute on function public.owner_create_master_claim(smallint, bigint) to service_role;
+grant execute on function public.bot_claim_master(smallint, text, bigint)    to service_role;
 
 revoke all on function public.owner_create_salon(text, text, bigint, bigint)   from public, anon, authenticated;
 revoke all on function public.owner_set_master(smallint, bigint, bigint)        from public, anon, authenticated;
