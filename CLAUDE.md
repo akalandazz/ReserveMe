@@ -298,7 +298,11 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
   `scripts/master-config.mjs`, unit-tested) does the same in one go **plus** settings
   and services, through the same `owner_create_salon()`/`owner_set_salon_bots()` and
   `bot-setup.js`; it's idempotent, and its old `--bots-file`/`--write-secret` are gone
-  (refused with a message). Disabling/deleting a salon — the console only. Real
+  (refused with a message). It can't read `SALON_BOTS` (a function secret), so it
+  refuses to write while any other salon has no bots in Vault — «Перенести» first, or
+  `--no-legacy-bots` to confirm `SALON_BOTS` doesn't hold them. The Vault helpers
+  `salon_bot_secret_get/put/_drop` accept only `salon_bot:<id>:…` names and are revoked
+  even from `service_role` (called only from the definer functions). Disabling/deleting a salon — the console only. Real
   configs hold bot tokens and are gitignored. A bot can't belong to two salons:
   `owner_set_salon_bots` refuses one already used by any salon in Vault (409
   `bot_taken`), `api/owner` also checks the legacy `SALON_BOTS`, and the owner bot is

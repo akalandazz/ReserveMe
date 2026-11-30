@@ -62,6 +62,8 @@ const ENV_BOTS: Map<string, { client: string; cabinet: string; webhookSecret: st
 /** Сколько экземпляр функции помнит токены салона: замена в консоли
  *  доходит до остальных экземпляров за это время. */
 const BOT_CACHE_MS = 60_000;
+/** Сколько ждать токены из базы: дольше — как ошибка (SALON_BOTS, без кэша). */
+const BOT_LOOKUP_TIMEOUT_MS = 3_000;
 const botCache = new Map<string, { at: number; bot: SalonBot | null }>();
 
 /**
@@ -74,7 +76,14 @@ export async function salonBots(slug: string): Promise<SalonBot | undefined> {
   if (hit && Date.now() - hit.at < BOT_CACHE_MS) return hit.bot ?? undefined;
   const fromEnv = ENV_BOTS.get(slug);
   const envBot: SalonBot | null = fromEnv ? { ...fromEnv, source: "env" } : null;
-  const { data, error } = await admin.rpc("salon_bot_tokens", { p_slug: slug });
+  let data, error;
+  try {
+    ({ data, error } = await admin
+      .rpc("salon_bot_tokens", { p_slug: slug })
+      .abortSignal(AbortSignal.timeout(BOT_LOOKUP_TIMEOUT_MS)));
+  } catch {
+    error = { code: "timeout" };
+  }
   if (error) {
     console.error("salon_bot_tokens:", error.code ?? "error");
     return envBot ?? undefined;

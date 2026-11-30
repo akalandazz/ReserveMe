@@ -3342,6 +3342,10 @@ as $$
 declare
   sid uuid;
 begin
+  -- Только свои имена: чужие секреты Vault (cron и т. п.) не трогаем.
+  if coalesce(p_name, '') !~ '^salon_bot:[0-9]+:(client|cabinet|webhook)$' then
+    raise exception 'не имя секрета бота салона' using errcode = '22023';
+  end if;
   select s.id into sid from vault.secrets s where s.name = p_name;
   if sid is null then
     perform vault.create_secret(p_value, p_name);
@@ -3358,7 +3362,10 @@ stable
 security definer
 set search_path = ''
 as $$
-  select d.decrypted_secret from vault.decrypted_secrets d where d.name = p_name
+  -- Только свои имена: другие секреты Vault (cron и т. п.) отсюда не читаются.
+  select d.decrypted_secret from vault.decrypted_secrets d
+   where d.name = p_name
+     and p_name ~ '^salon_bot:[0-9]+:(client|cabinet|webhook)$'
 $$;
 
 -- Всё о ботах салона: строка и секреты. Зовёт owner_purge_salon.
@@ -3644,9 +3651,11 @@ begin
 end
 $$;
 
-revoke all on function public.salon_bot_secret_put(text, text)            from public, anon, authenticated;
-revoke all on function public.salon_bot_secret_get(text)                  from public, anon, authenticated;
-revoke all on function public.salon_bot_secrets_drop(smallint)            from public, anon, authenticated;
+-- Внутренние помощники — и service role их напрямую не зовёт (по умолчанию
+-- Supabase даёт ей execute на всё в public): только из функций выше.
+revoke all on function public.salon_bot_secret_put(text, text)  from public, anon, authenticated, service_role;
+revoke all on function public.salon_bot_secret_get(text)        from public, anon, authenticated, service_role;
+revoke all on function public.salon_bot_secrets_drop(smallint)  from public, anon, authenticated, service_role;
 revoke all on function public.owner_set_salon_bots(smallint, text, text, text, text, text, bigint, bigint)
   from public, anon, authenticated;
 revoke all on function public.owner_bot_setup_result(smallint, boolean, text) from public, anon, authenticated;

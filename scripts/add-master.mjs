@@ -4,7 +4,11 @@
 // конфига с услугами, графиком и адресом разом:
 //
 //   SUPABASE_URL=https://<проект>.supabase.co SUPABASE_SERVICE_ROLE_KEY=… \
-//   npm run add-master -- masters/anna.json [--dry-run]
+//   npm run add-master -- masters/anna.json [--dry-run] [--no-legacy-bots]
+//
+// Пока у других салонов нет ботов в Vault (они могут быть ещё в старом
+// секрете SALON_BOTS, который скрипт не видит), он отказывается писать —
+// сначала «Перенести» в консоли владельцев (см. шаг 0 ниже).
 //
 // Конфиг — masters/example.json (разбор и проверки — scripts/master-config.mjs).
 // Шаги, и каждый можно повторить — запуск идемпотентен, правьте конфиг и
@@ -46,6 +50,7 @@ const tg = { fetch: (...a) => fetch(...a), apiUrl: API_URL, timeoutMs: 15_000 };
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
+const noLegacyBots = args.includes("--no-legacy-bots");
 const file = args.find((a) => !a.startsWith("--"));
 for (const gone of ["--write-secret", "--bots-file"]) {
   if (args.includes(gone)) {
@@ -127,6 +132,27 @@ async function main() {
     const { data, error } = await query;
     if (error) fail(`${what}: ${error.message}${error.details ? ` (${error.details})` : ""}`);
     return data;
+  }
+
+  // ─── 0. Старый секрет SALON_BOTS ────────────────────────────────
+  // Его скрипт прочитать не может (это секрет функций), а значит, не может
+  // и проверить, что этот бот не занят салоном, который ещё живёт на нём:
+  // owner_set_salon_bots видит только Vault. Поэтому, пока у других салонов
+  // нет ботов в Vault, — отказ до любой записи: сначала «Перенести» в
+  // консоли владельцев. --no-legacy-bots — подтверждение, что в SALON_BOTS
+  // этих салонов нет (их боты ещё не подключены вовсе).
+  const [allSalons, inVault] = await Promise.all([
+    must("salons", db.from("salons").select("id, slug")),
+    must("salon_bot_secrets", db.from("salon_bot_secrets").select("salon_id")),
+  ]);
+  const withBots = new Set(inVault.map((r) => r.salon_id));
+  const legacy = allSalons.filter((s) => s.slug !== plan.slug && !withBots.has(s.id)).map((s) => s.slug);
+  if (legacy.length && !noLegacyBots) {
+    fail(
+      `у салонов ${legacy.map((s) => `«${s}»`).join(", ")} нет ботов в Vault — возможно, они ещё в секрете ` +
+        "SALON_BOTS, и занятый там бот здесь не распознать. Нажмите «Перенести» в консоли владельцев " +
+        "(или подключите их ботов там) и запустите снова; если SALON_BOTS их не содержит — --no-legacy-bots."
+    );
   }
 
   // ─── 1. Салон ───────────────────────────────────────────────────

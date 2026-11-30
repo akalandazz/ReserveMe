@@ -324,9 +324,9 @@
     "semantic_hash": "a69fe9667ed17c9e4a345f54d3e8ae37"
   },
   "scripts/add-master.mjs": {
-    "mtime": 1796047545.1836615,
-    "seen": 1796048583.9313328,
-    "ast_hash": "51e4d4676135d188831c5e651f6240f1",
+    "mtime": 1796049971.0770535,
+    "seen": 1796050158.9111447,
+    "ast_hash": "d095fd326dbbe9ea8a4c22db2c4940ca",
     "semantic_hash": ""
   },
   "scripts/master-config.mjs": {
@@ -552,9 +552,9 @@
     "semantic_hash": ""
   },
   "src/owner/api.js": {
-    "mtime": 1796047590.9596982,
-    "seen": 1796048583.9314082,
-    "ast_hash": "47128d7e7567fc7f2288c01199e3fcad",
+    "mtime": 1796049954.544345,
+    "seen": 1796050158.9112036,
+    "ast_hash": "69d34d42c33c1097fd615689fc25628f",
     "semantic_hash": ""
   },
   "src/owner/charts.jsx": {
@@ -756,9 +756,9 @@
     "semantic_hash": "5c8c1a8ad6a16322f79c517646a471eb"
   },
   "supabase/functions/_shared/server.ts": {
-    "mtime": 1796047194.993291,
-    "seen": 1796048583.9314718,
-    "ast_hash": "569248d6da3f69c82b0d67512b941d1e",
+    "mtime": 1796049931.6606696,
+    "seen": 1796050158.9112582,
+    "ast_hash": "cb463d93332aa592127ec2cc13c4119c",
     "semantic_hash": ""
   },
   "supabase/functions/_shared/telegram-init-data.js": {
@@ -804,15 +804,15 @@
     "semantic_hash": ""
   },
   "supabase/functions/api/owner.ts": {
-    "mtime": 1796047438.2067685,
-    "seen": 1796048583.9314857,
-    "ast_hash": "0e5d1fbb235cdb6cdad85912d5a5675c",
+    "mtime": 1796049952.31847,
+    "seen": 1796050158.911271,
+    "ast_hash": "f66afce7e7616d59d17441c0f0063f70",
     "semantic_hash": ""
   },
   "supabase/functions/send-reminders/index.ts": {
-    "mtime": 1796047233.4213161,
-    "seen": 1796048583.931487,
-    "ast_hash": "92a3084a86d9e8bc2d5faab4e6aff7f4",
+    "mtime": 1796048589.1377804,
+    "seen": 1796050158.9112725,
+    "ast_hash": "e9156828ded26ffdfcb33f97a0fbf5b0",
     "semantic_hash": ""
   },
   "supabase/reminders-cron.sql": {
@@ -822,9 +822,9 @@
     "semantic_hash": "e3cd7237cf291dba3fe61d9f7bcc27bc"
   },
   "supabase/schema.sql": {
-    "mtime": 1796048224.8370478,
-    "seen": 1796048583.931491,
-    "ast_hash": "a7bed6b43fe65b6d26943361099868b4",
+    "mtime": 1796049923.2942832,
+    "seen": 1796050158.9112756,
+    "ast_hash": "77db416ecb402607307cb3ca48858f31",
     "semantic_hash": ""
   },
   "vercel.json": {
@@ -852,9 +852,9 @@
     "semantic_hash": "245be001796a90cf695eccf3290c9f48"
   },
   "CLAUDE.md": {
-    "mtime": 1796048569.7493207,
-    "seen": 1796048583.931511,
-    "ast_hash": "ad7d28b0b65782baa30f6b986672a291",
+    "mtime": 1796050082.6780343,
+    "seen": 1796050158.9112926,
+    "ast_hash": "743466faecf37860a88d3bbbfcce5af8",
     "semantic_hash": ""
   },
   "DESIGN.md": {
@@ -936,9 +936,9 @@
     "semantic_hash": ""
   },
   "e2e/integration/owner-bots.spec.js": {
-    "mtime": 1796048258.7533333,
-    "seen": 1796048583.931267,
-    "ast_hash": "d6a00ccf4e3d849079dca2e2693489bd",
+    "mtime": 1796049993.6251204,
+    "seen": 1796050158.911094,
+    "ast_hash": "b7d9cccc2a30cc5f1e85705199d01e21",
     "semantic_hash": ""
   },
   "e2e/unit/bot-setup.spec.js": {

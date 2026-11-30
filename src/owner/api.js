@@ -88,6 +88,8 @@ export function actionErrorText(code, field) {
       return "Это бот консоли владельцев — мастеру нужен свой бот.";
     case "no_bots":
       return "Сначала подключите бота клиента.";
+    case "no_bot_username":
+      return "Telegram не принял токен бота клиента — замените токены ботов.";
     case "telegram_unreachable":
       return "Telegram не ответил — попробуйте ещё раз.";
     case "bad_token":

@@ -34,7 +34,8 @@
 //      | 400 { error: "bad_request", field? | "slug_mismatch" | "bad_token", field }
 //      | 401 { error: "invalid_init_data" | "expired" } | 403 { error: "forbidden" | "protected" }
 //      | 404 { error: "not_found" }
-//      | 409 { error: "slug_taken" | "not_disabled" | "bot_taken" | "owner_bot" | "no_bots" }
+//      | 409 { error: "slug_taken" | "not_disabled" | "bot_taken" | "owner_bot" | "no_bots"
+//              | "no_bot_username" }
 //      | 500 { error: "not_configured" | "server_error" } | 502 { error: "telegram_unreachable" }.
 // В логи — только коды: ни initData, ни Telegram id, ни токена.
 
@@ -125,6 +126,11 @@ async function runSetup(salon: Salon) {
     webhookBase: bots.webhookSecret ? webhookBase() : "",
     appUrl: APP_URL,
   });
+  // Без secret_token вебхук не настроен — это не «всё готово», даже если
+  // описание и кнопки прошли (бывает только у ботов из SALON_BOTS).
+  if (r.ok && !bots.webhookSecret) {
+    Object.assign(r, { ok: false, error: "нет secret_token вебхука — перенесите ботов в консоль («Перенести»)" });
+  }
   if (!r.ok) console.error("owner: bot setup failed");
   if (bots.source === "vault") {
     const { error } = await admin.rpc("owner_bot_setup_result", {
@@ -209,11 +215,37 @@ async function masterLink(a: Action, by: number): Promise<Done> {
   if (isFail(salon)) return salon;
   if (!salon) return notFound;
   // Ссылка ведёт в бота клиента — без него она бесполезна.
-  if (!(await salonBots(salon.slug))?.client) return { status: 409, error: "no_bots" };
+  const bots = await salonBots(salon.slug);
+  if (!bots?.client) return { status: 409, error: "no_bots" };
+  // И без логина бота ссылку не собрать (botStatus берёт его там же): нет —
+  // спрашиваем Telegram и запоминаем в settings; не вышло — отказ, а не
+  // «готово» без ссылки на экране.
+  if (!(await clientBotUsername(salon.id))) {
+    const me = await checkBot({ ...tg, token: bots.client });
+    if (!me.ok) {
+      return me.reason === "network"
+        ? { status: 502, error: "telegram_unreachable" }
+        : { status: 409, error: "no_bot_username" };
+    }
+    const { error } = await admin.from("settings").update({ client_bot_username: me.username }).eq("salon_id", salon.id);
+    if (error) {
+      console.error("owner: settings:", error.code ?? "error");
+      return serverError;
+    }
+  }
   const r = await rpc("owner_create_master_claim", { p_id: salon.id, p_by: by });
   if (r.fail) return r.fail;
   if (typeof r.data !== "string") return notFound;
   return { result: { action: a.action, salonId: salon.id } };
+}
+
+/** Логин бота клиента салона — как его берёт botStatus: из Vault, иначе из settings; "" — нет. */
+async function clientBotUsername(salonId: number): Promise<string> {
+  const [v, s] = await Promise.all([
+    admin.from("salon_bot_secrets").select("client_username").eq("salon_id", salonId).maybeSingle(),
+    admin.from("settings").select("client_bot_username").eq("salon_id", salonId).maybeSingle(),
+  ]);
+  return v.data?.client_username || s.data?.client_bot_username || "";
 }
 
 /** Боты салонов из SALON_BOTS, которых ещё нет в Vault, — туда же, с теми же токенами. */

@@ -269,6 +269,26 @@ test.describe("ссылка для мастера", () => {
     await dropUser(m.uid);
   });
 
+  test("логин бота неизвестен — ссылка узнаёт его у Telegram; не узнала — отказ, а не «готово»", async () => {
+    const s = await newSalon("nouser");
+    const client = freshToken("nouser");
+    expect((await act("set_bots", { salonId: s.id, client })).status).toBe(200);
+    // Как после переноса, когда getMe не ответил: логина нет нигде.
+    await admin(`/rest/v1/salon_bot_secrets?salon_id=eq.${s.id}`, { method: "PATCH", body: { client_username: "" } });
+    await admin(`/rest/v1/settings?salon_id=eq.${s.id}`, { method: "PATCH", body: { client_bot_username: "" } });
+
+    const res = await act("master_link", { salonId: s.id });
+    expect(res.status, JSON.stringify(res.data)).toBe(200);
+    expect(salonIn(res, s.id).masterLink.url).toContain(`https://t.me/bot${botId(client)}?start=m_`);
+
+    // Логин снова потерян, а Telegram токен уже не принимает — отказ с причиной.
+    await admin(`/rest/v1/settings?salon_id=eq.${s.id}`, { method: "PATCH", body: { client_bot_username: "" } });
+    failMethod = "getMe";
+    const refused = await act("master_link", { salonId: s.id });
+    expect(refused.status).toBe(409);
+    expect(refused.data).toEqual({ error: "no_bot_username" });
+  });
+
   test("новая ссылка отменяет прежнюю", async () => {
     const s = await newSalon("link2");
     expect((await act("set_bots", { salonId: s.id, client: freshToken("link2") })).status).toBe(200);
@@ -300,6 +320,19 @@ test.describe("только service role", () => {
           ["owner_create_master_claim", { p_id: 1 }],
           ["bot_claim_master", { p_salon: 1, p_code: "0".repeat(32), p_telegram_id: 1 }],
           ["owner_bot_setup_result", { p_id: 1, p_ok: true, p_error: "" }],
+          [
+            "owner_set_salon_bots",
+            {
+              p_id: 1,
+              p_client: "1:x",
+              p_client_username: "",
+              p_cabinet: "",
+              p_cabinet_username: "",
+              p_webhook_secret: "x",
+              p_owner_bot_id: 0,
+            },
+          ],
+          ...HELPERS,
         ]) {
           const r = await api(`/rest/v1/rpc/${fn}`, { method: "POST", token, body: args });
           expect([401, 403, 404], `${fn} as ${who}: ${JSON.stringify(r.data)}`).toContain(r.status);
@@ -309,7 +342,21 @@ test.describe("только service role", () => {
       await dropUser(user.uid);
     }
   });
+
+  test("помощники Vault — и service role напрямую не зовёт (только из функций)", async () => {
+    for (const [fn, args] of HELPERS) {
+      const r = await admin(`/rest/v1/rpc/${fn}`, { method: "POST", body: args });
+      expect([401, 403, 404], `${fn} as service_role: ${JSON.stringify(r.data)}`).toContain(r.status);
+    }
+  });
 });
+
+// Внутренние помощники Vault — их не зовёт напрямую никто, даже service role.
+const HELPERS = [
+  ["salon_bot_secret_get", { p_name: "salon_bot:1:client" }],
+  ["salon_bot_secret_put", { p_name: "salon_bot:1:client", p_value: "1:x" }],
+  ["salon_bot_secrets_drop", { p_id: 1 }],
+];
 
 test.describe("purge и перенос", () => {
   test("удалённый салон — без токенов в Vault, вебхук снят", async () => {
