@@ -5,7 +5,7 @@ primary_target: "owner.html"
 related_targets: ["src/owner"]
 ---
 
-Scope: owner console (owner.html → src/owner/), mode Operate. Audience: mini-app owners, quick monthly check on a phone inside Telegram. Task: see the platform's month at a glance, then one master's last 12 months. Read-only. Russian copy. Must not resemble the master's cabinet. Quality bar: Telegram's own UI.
+Scope: owner console (owner.html → src/owner/), mode Operate. Audience: mini-app owners, quick monthly check on a phone inside Telegram. Task: see the platform's month at a glance, then one master's last 12 months; occasionally connect, disable or delete a master. Russian copy. Must not resemble the master's cabinet. Quality bar: Telegram's own UI.
 
 ## Direction contract
 

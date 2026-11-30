@@ -35,8 +35,9 @@ test, is a finding.
 composite FKs with `salon_id`; no new `select` on `bookings` for `anon`/plain
 `authenticated`; master RPCs raise `42501` first; client-sent values not trusted;
 `schema.sql` re-runnable; a `tenancy.spec.js` case exists for each new object.
-**Routes**: each guards itself; no initData/tokens/chat ids/e-mails in logs; secrets
-never from the database or client; no `supabase secrets set` advice.
+**Routes**: each guards itself; no initData/tokens/chat ids/e-mails in logs; bot tokens
+only via `salonBots()` (Vault, legacy `SALON_BOTS`) — never in a table, a response or the
+client; no `supabase secrets set` advice.
 **Delivery model**: save before `openTelegramLink`; no `.then()` on it; `.msg-preview`
 fallback kept; request-key idempotency intact; Mini App bookings soft-cancelled.
 **Frontend**: no cross-app imports; Telegram access via `telegram.js`, optional-chained,

@@ -1,138 +1,136 @@
-# Запись в салон — Telegram Mini App
+# Salon booking — Telegram Mini Apps
 
-Мини-приложение для записи к мастеру. React + Vite. Контент салона и заявки
-клиентов хранятся в Supabase; вход — через Telegram.
+Booking for beauty masters, inside Telegram. One React 19 + Vite codebase, Supabase
+backend, sign-in only through Telegram (no passwords). One deployment serves many
+masters ("salons").
 
-## Команды
+| App | Entry | Who uses it |
+|---|---|---|
+| **Client** | `index.html` → `src/` | customers: browse services, request a booking, move/cancel their own |
+| **Cabinet** | `admin.html` → `src/admin/` | the master: schedule, requests, clients, prices, analytics |
+| **Owner console** | `owner.html` → `src/owner/` | whoever runs the deployment: connect, disable, delete masters |
+
+The UI is in Russian; code and docs are in English. **[CLAUDE.md](CLAUDE.md) is the full
+architecture reference** — read it before changing anything non-trivial.
+
+## Prerequisites
+
+- Node.js `^20.19.0` or `>=22.12.0` (Vite 8's requirement)
+- Docker (for the local Supabase stack)
+
+## Quick start (local, no real Telegram)
+
+1. Install and start a local Supabase (seeds from `supabase/schema.sql`, serves the Edge Functions):
 
 ```bash
 npm install
-npm run dev      # разработка, http://localhost:5173
-npm run build    # сборка в dist/
-npm run preview  # посмотреть собранное
-npm run lint     # oxlint
+npx supabase start -x studio,imgproxy,logflare,vector,realtime,storage-api,mailpit,postgres-meta,supavisor
+npx supabase status -o env        # copy API_URL and ANON_KEY
 ```
 
-## Как поменять свои данные
+2. Create `.env.local`:
 
-Всё меняется **в самом приложении**, правки видны сразу, пересборка не нужна.
+```ini
+VITE_SUPABASE_URL=http://127.0.0.1:54321
+VITE_SUPABASE_ANON_KEY=<ANON_KEY from above>
+```
 
-Откройте кабинет мастера (`admin.html`) из бота кабинета — на телефоне или в
-Telegram Desktop. Вход — по вашему аккаунту Telegram, паролей нет; в обычном
-браузере кабинет не открывается. Раздел «Настройки» — в нижнем меню кабинета.
-
-| Раздел | Что меняет |
-|---|---|
-| Услуги и цены | название, цена, длительность, описание, эмодзи, порядок, видимость |
-| График работы | часы по дням недели, шаг сетки, горизонт записи, запас на сегодня, выходные, время суток для листа ожидания |
-| Контакты и адрес | имя мастера, Telegram-логин, телефон, адрес, ссылка на карту |
-| Важная информация | блоки текста на одноимённом экране |
-
-⚠️ **Telegram-логин обязателен** — без него кнопки «Отправить заявку» не
-работают и заявки клиентов до вас не дойдут. Рядом с полем есть кнопка
-«Проверить ссылку».
-
-⚠️ У существующих услуг **нельзя менять идентификатор** — по нему находятся
-уже сохранённые записи клиентов, поэтому поле закрыто для правки. Если услуга
-больше не нужна, **скрывайте её, а не удаляйте**: у скрытой услуги название
-по-прежнему видно в старых заявках, у удалённой — нет.
-
-Правка цены не меняет уже сохранённые заявки: в них записана та цена, о которой
-договаривались.
-
-## Первая настройка Supabase
-
-1. Выполните [supabase/schema.sql](supabase/schema.sql) целиком в SQL Editor
-   проекта — таблицы, политики доступа и начальные данные. Файл можно
-   прогонять повторно на живой базе.
-2. Сервер — Edge Function `api` (вход, бот клиента, приглашения; напоминания —
-   отдельная функция `send-reminders`, см. `supabase/reminders-cron.sql`):
-   токены ботов всех салонов — один секрет `SALON_BOTS` в дашборде
-   (**Edge Functions → Secrets**): JSON по slug салона
-   `{"main": {"client": "…", "cabinet": "…", "webhook_secret": "…"}}`
-   (формат — [salon-bots.js](supabase/functions/_shared/salon-bots.js),
-   новый салон — `npm run add-master`), затем
-   `npx supabase functions deploy api --no-verify-jwt`. Токены ботов
-   живут **только** на сервере — не в `.env` и не в коде.
-   ⚠️ Не ставьте секреты командой `supabase secrets set` из этого репозитория:
-   она заодно зальёт фейковые тестовые токены из `supabase/config.toml`
-   поверх настоящих.
-3. **Authentication → Sign In / Providers**: выключите регистрацию, провайдер
-   Email и Anonymous Sign-ins — вход только через Telegram.
-   **Authentication → Rate Limits → token verifications** — поднимите (каждый
-   вход — одна проверка, и все идут с адреса функции; по умолчанию 30 за 5 минут).
-4. Скопируйте [.env.example](.env.example) в `.env` и впишите `VITE_SUPABASE_URL`
-   и `VITE_SUPABASE_ANON_KEY` (Settings → API). Переменные подставляются при
-   сборке, поэтому после правки `.env` нужен `npm run build`.
-5. Мастер один раз открывает кабинет из Telegram (увидит «Нет доступа»), затем
-   в SQL Editor: `update public.profiles set role = 'master' where telegram_id =
-   <её Telegram id> and salon_id = <id салона>;` (id подскажет @userinfobot).
-   `salon_id` — обязательно, и для салона 1 тоже: иначе аккаунт, который уже
-   записывался к другому мастеру, станет мастером того салона. Проще —
-   `npm run add-master -- masters/<имя>.json`, он проверяет то же самое.
-
-Ключ `anon` — публичный, он и должен уезжать в бандл. Данные защищает RLS
-в базе. Ключ `service_role` и токены ботов в `.env` вписывать **нельзя**.
-
-Раз в несколько месяцев имеет смысл сохранять дамп базы: контента больше нет
-в репозитории, есть только схема и начальные значения.
-
-## Как это работает
-
-Клиент входит в мини-апп автоматически — по своему аккаунту Telegram (сервер
-проверяет подпись Telegram, паролей нет). Когда он оформляет заявку:
-
-1. Заявка сохраняется в Supabase (таблица `bookings`) и привязывается к его
-   аккаунту. Не сохранилась — сообщение не уходит, клиент видит ошибку и
-   повторяет.
-2. Открывается чат с мастером с **уже набранным текстом** заявки, который
-   клиент отправляет сам.
-
-Мастер подтверждает, переносит или отменяет заявку в кабинете; клиент видит
-это в «Мои записи» с любого устройства с тем же аккаунтом Telegram. Клиент
-может и сам перенести свою запись — она снова уходит мастеру на подтверждение.
-
-## Ограничения
-
-- Push-уведомлений нет: решение мастера клиент видит тостом, когда открывает
-  мини-апп (или пока он открыт — опросом).
-- Заявка — не бронь: двое клиентов могут запросить один слот в промежутке
-  между обновлениями занятости; мастер разбирает это в кабинете.
-- Подстановка текста в чат (`t.me/<username>?text=…`) — поведение deep-link,
-  а не документированный API мини-аппов. На некоторых клиентах может не
-  сработать, поэтому рядом всегда есть кнопка «Скопировать текст».
-- Первый запуск требует сети: контент приходит из Supabase. Дальше он берётся
-  из кэша, и приложение открывается даже без связи.
-
-## Развёртывание
-
-Telegram принимает только **HTTPS**. Для проверки на телефоне:
+3. Seed a dev salon and run the app:
 
 ```bash
-npm run dev
-npx localtunnel --port 5173   # или ngrok
+npm run dev:login -- --setup      # once: salon "sandbox", fake bots, services, owner
+npm run dev                       # http://localhost:5173 — keeps running
 ```
 
-Хост туннеля добавьте в `server.allowedHosts` в [vite.config.js](vite.config.js),
-иначе Vite отклонит запрос. Полученный URL пропишите в BotFather:
-`/newapp` → выбрать бота → указать ссылку.
+In a second terminal:
 
-Для продакшена соберите `npm run build` и выложите папку `dist/` на любой
-статический хостинг с HTTPS.
+```bash
+npm run dev:login                 # prints a signed link → open it as the client
+npm run dev:login -- cabinet      # …as the master
+npm run dev:login -- owner        # …as the owner
+```
 
-## Структура
+Links are valid for 1 hour. `dev:login` refuses to run against anything but localhost.
+Opened without Telegram data, the apps load in a plain browser but stay signed out.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Vite dev server for all three apps |
+| `npm run build` | production build to `dist/` (separate bundle per app) |
+| `npm run preview` | serve `dist/` |
+| `npm run lint` | oxlint (not ESLint) |
+| `npm run e2e -- --workers=1` | all Playwright tests; one worker, because integration specs share and wipe one database (`PW_CHANNEL=msedge` to use an installed browser) |
+| `npm run add-master -- masters/<name>.json` | create a salon from a config (see `masters/example.json`) |
+
+## Tests
+
+All tests are Playwright, in three projects:
+
+```bash
+npx playwright install chromium                          # once per machine (or PW_CHANNEL=msedge)
+npx playwright test --project=mobile-chromium            # UI, against an in-browser fake Supabase
+npx playwright test --project=unit                       # pure modules from supabase/functions/_shared
+npx playwright test --project=integration --workers=1    # real functions + RLS on the local stack
+```
+
+Integration tests need `SUPABASE_IT_URL`, `SUPABASE_IT_ANON_KEY`, `SUPABASE_IT_SERVICE_KEY`
+(from `npx supabase status -o env`), are skipped without them, and **wipe bookings and
+clients** in the local database. UI tests never touch a real project.
+
+## Project layout
 
 ```
+src/                 client app + modules shared by all apps
+  App.jsx            screen stack, BackButton, polling
+  screens/           one file per client screen
+  supabase.js        Supabase client + session (shared)
+  telegram.js        the only wrapper around window.Telegram.WebApp (shared)
+  content.js         salon content store (read-only)
+  bookings.js        the client's own bookings
+  schedule.js        pure date/slot helpers
+  admin/             cabinet: store.js (reads), api.js (all writes), components/
+  owner/             owner console (talks only to /api/owner)
 supabase/
-  schema.sql     таблицы, политики доступа и начальные данные
-src/
-  content.js     контент салона: загрузка, кэш, правки из админки
-  supabase.js    клиент Supabase и сессия мастера
-  schedule.js    даты и свободные слоты (чистые функции)
-  bookings.js    записи клиента: чтение своих строк bookings, заявка, отмена
-  telegram.js    обёртка над window.Telegram.WebApp + тексты сообщений
-  ui.jsx         Screen / Row / Chip / Card / кнопки
-  App.jsx        стек экранов и кнопка «назад»
-  screens/       по файлу на пункт меню
-    admin/       разделы «Настроек»
+  schema.sql         tables, RLS, functions, seed — re-runnable, the source of truth
+  functions/api/     one Edge Function: /api/auth, bot, invite, master-notify, analytics, owner
+  functions/send-reminders/   reminder sender, called by pg_cron
+  functions/_shared/ pure logic shared with the unit tests
+scripts/             add-master, dev-login, owner bot setup
+e2e/                 Playwright: miniapp, cabinet, owner, unit, integration, support (fakes)
 ```
+
+## Five things to know first
+
+1. **Telegram is the only login.** The app sends the signed `initData` to `/api/auth`,
+   which verifies it and returns a Supabase session kept in memory only.
+   `window.Telegram` is `undefined` in a browser — always optional-chain it.
+2. **Security is RLS, not the client.** The anon key ships in the bundle on purpose.
+   Every rule lives in `schema.sql`; every table and function is scoped to a salon.
+3. **A booking is a request, not a reservation.** The client inserts a `new` row; the
+   master confirms it in the cabinet. There is no push — both apps poll.
+4. **The client and cabinet are separate bundles.** Never import `src/screens` into
+   `src/admin` or vice versa; each has its own CSS tokens (`index.css` / `admin.css`).
+5. **Bot tokens stay on the server.** The owner console posts them once to `/api/owner`;
+   they are stored in Supabase Vault and never returned, logged or put in the bundle.
+
+## Deploying (short version)
+
+1. Run `supabase/schema.sql` in the project's SQL Editor.
+2. Set secrets in the dashboard (**Edge Functions → Secrets**) — **never** with
+   `supabase secrets set` from this repo: it would push the fake test values from
+   `supabase/config.toml`.
+3. `npx supabase functions deploy api --no-verify-jwt` and
+   `npx supabase functions deploy send-reminders --no-verify-jwt`.
+4. Put the production `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in
+   `.env.production` — it outranks the local `.env.local` in a build — run
+   `npm run build`, and host `dist/` on any static HTTPS host (`vercel.json` is included).
+5. Connect masters and their bots from the owner console.
+
+Full checklist (auth settings, rate limits, reminders cron, migrations): the
+**Deploying** item in [CLAUDE.md](CLAUDE.md).
+
+To try a real bot on a phone, Telegram needs HTTPS: tunnel `npm run dev` (ngrok,
+localtunnel), add the host to `server.allowedHosts` in `vite.config.js`, and set the URL
+in @BotFather.
