@@ -312,10 +312,10 @@
     "semantic_hash": "8cd199cf66ae7496889412bf0d6bb1ec"
   },
   "package.json": {
-    "mtime": 1792949273.774154,
-    "seen": 1795973506.7322822,
-    "ast_hash": "9a95444221ecc67b644a94261811ac3c",
-    "semantic_hash": "9a95444221ecc67b644a94261811ac3c"
+    "mtime": 1796051825.6920936,
+    "seen": 1796051884.8928866,
+    "ast_hash": "be6669365959667afd6cf642acd3ad36",
+    "semantic_hash": ""
   },
   "playwright.config.js": {
     "mtime": 1792942880.1280527,
@@ -852,9 +852,9 @@
     "semantic_hash": "245be001796a90cf695eccf3290c9f48"
   },
   "CLAUDE.md": {
-    "mtime": 1796050082.6780343,
-    "seen": 1796050158.9112926,
-    "ast_hash": "743466faecf37860a88d3bbbfcce5af8",
+    "mtime": 1796052363.8160782,
+    "seen": 1796052372.5888267,
+    "ast_hash": "e3dfabcc4ce554d59c80b7d54159508e",
     "semantic_hash": ""
   },
   "DESIGN.md": {
@@ -951,6 +951,12 @@
     "mtime": 1796047153.6802278,
     "seen": 1796048583.9314592,
     "ast_hash": "f9010cf201dbcaff57d2246b3dbb4f7a",
+    "semantic_hash": ""
+  },
+  "scripts/dev-login-url.mjs": {
+    "mtime": 1796052316.0907848,
+    "seen": 1796052372.5886023,
+    "ast_hash": "63062790b362945c7b0b2cb894649ebe",
     "semantic_hash": ""
   },
   "package-lock.json": {

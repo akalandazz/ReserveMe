@@ -1,17 +1,17 @@
 # Graph Report - telegram-miniapp  (2026-11-30)
 
 ## Corpus Check
-- 154 files · ~160,760 words
+- 155 files · ~162,221 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 5 file(s) not represented in the graph (top: (none) 2, .example 1, .cmd 1)
 
 ## Summary
-- 1331 nodes · 3651 edges · 70 communities (52 shown, 18 thin omitted)
+- 1356 nodes · 3685 edges · 76 communities (58 shown, 18 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 51 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5dd78228`
+- Built from commit: `91f71f86`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -20,19 +20,19 @@
 - OwnerApp.jsx
 - master-config.mjs
 - DayPanel.jsx
-- MyBookingsScreen.jsx
+- schedule.js
 - package.json
-- ui.jsx
+- dev-login-url.mjs
 - bookings.js
-- _shared/analytics.js
-- ServicesSection.jsx
+- AnalyticsSection.jsx
+- AdminApp.jsx
 - schema.sql
 - telegram.js
-- formatPrice
+- toHHMM
 - fixtures.js
 - server.ts
 - schedule.js
-- AnalyticsSection.jsx
+- client-app.spec.js
 - public.free_slots
 - BookingSheet.jsx
 - supabase.js
@@ -52,7 +52,7 @@
 - public.profiles
 - qa.md
 - owner.ts
-- src/theme.js
+- ui.jsx
 - backend.md
 - booking-status.spec.js
 - frontend.md
@@ -64,6 +64,8 @@
 - Product principles (Telegram identity, data per master, request not booking, fresh over cached)
 - cabinet/analytics.spec.js
 - setup-owner-bot.mjs
+- _shared/analytics.js
+- devDependencies
 - List row component (avatar, sparkline, count, chevron)
 - .mcp.json
 - vercel.json
@@ -76,9 +78,14 @@
 - graphify skill (/graphify trigger)
 - architect.md
 - client-bot.js
+- scripts
 - public.salons
+- vite
+- reviewer.md
 - salon-bots.js
 - SalonSection.jsx
+- MyBookingsScreen.jsx
+- @supabase/supabase-js
 
 ## God Nodes (most connected - your core abstractions)
 1. `BookingSheet()` - 37 edges
@@ -93,15 +100,15 @@
 10. `formatPrice()` - 26 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Hard rules (break one = the change is wrong)` --references--> `sendToMaster()`  [INFERRED]
+  .claude/agents/frontend.md → src/telegram.js
+- `Hard rules (break one = the change is wrong)` --references--> `dateKey()`  [INFERRED]
+  .claude/agents/frontend.md → src/schedule.js
 - `Every plan must answer` --references--> `hoursForDay()`  [INFERRED]
   .claude/agents/architect.md → src/schedule.js
 - `Hard rules` --references--> `hoursForDay()`  [INFERRED]
   .claude/agents/backend.md → src/schedule.js
 - `Hard rules (break one = the change is wrong)` --references--> `hoursForDay()`  [INFERRED]
-  .claude/agents/frontend.md → src/schedule.js
-- `Checklist (CLAUDE.md is the reference — cite its heading)` --references--> `hoursForDay()`  [INFERRED]
-  .claude/agents/reviewer.md → src/schedule.js
-- `Hard rules (break one = the change is wrong)` --references--> `dateKey()`  [INFERRED]
   .claude/agents/frontend.md → src/schedule.js
 
 ## Import Cycles
@@ -114,11 +121,11 @@
 - **Rules duplicated between SQL and schedule.js** — claude_hours_for_day_rule, claude_several_services, supabase_schema, src_schedule [INFERRED 0.85]
 - **Four Vite HTML entry points (client, cabinet, owner console, privacy)** — index_client_entry, admin_cabinet_entry, owner_owner_entry, privacy_privacy_entry [INFERRED 0.95]
 
-## Communities (70 total, 18 thin omitted)
+## Communities (76 total, 18 thin omitted)
 
 ### Community 0 - "support.js"
 Cohesion: 0.05
-Nodes (84): analytics(), seed(), profileOf(), [DAY_C, DAY_M, DAY_X], botCalls(), calls, chat(), clientCard() (+76 more)
+Nodes (87): is_master() / is_telegram_user() authorization, SALON_BOTS function secret, Salons (multi-tenancy boundary), analytics(), seed(), profileOf(), [DAY_C, DAY_M, DAY_X], botCalls() (+79 more)
 
 ### Community 1 - "OwnerApp.jsx"
 Cohesion: 0.07
@@ -132,93 +139,89 @@ Nodes (25): API_URL, args, botOrFail(), dryRun, env(), Fail, fail(), file (+17 m
 Cohesion: 0.17
 Nodes (21): blockSlot(), closeDay(), closeDayOnce(), openDay(), openDayOnce(), ownSettings(), run(), saveReminderHours() (+13 more)
 
-### Community 4 - "MyBookingsScreen.jsx"
-Cohesion: 0.21
-Nodes (16): bookingsSnapshot(), refreshMyBookings(), subscribeBookings(), useMyBookings(), pickServices(), beforeLabel(), MyBookingsScreen(), RemindersRow() (+8 more)
+### Community 4 - "schedule.js"
+Cohesion: 0.17
+Nodes (21): Hard rules (break one = the change is wrong), Аналитика tab (server-computed), newRequestKey(), notifyMaster(), buildDays(), buildSlots(), cap(), combineServices() (+13 more)
 
 ### Community 5 - "package.json"
-Cohesion: 0.07
-Nodes (36): dependencies, @dnd-kit/core@^6.3.1, @dnd-kit/sortable@^10.0.0, @dnd-kit/utilities@^3.2.2, react@^19.2.8, react-dom@^19.2.8, @supabase/supabase-js@^2.116.0, devDependencies (+28 more)
+Cohesion: 0.18
+Nodes (11): dependencies, @dnd-kit/core@^6.3.1, @dnd-kit/sortable@^10.0.0, @dnd-kit/utilities@^3.2.2, react@^19.2.8, react-day-picker@^9.14.0, react-dom@^19.2.8, @dnd-kit/core (+3 more)
 
-### Community 6 - "ui.jsx"
-Cohesion: 0.23
-Nodes (23): useContent(), consentParagraphs(), AuthScreen(), ConsentScreen(), InfoScreen(), LocationScreen(), Section(), menuItems() (+15 more)
+### Community 6 - "dev-login-url.mjs"
+Cohesion: 0.11
+Nodes (16): APPS, assertLocalFrontend(), dataCheckString, DEV, fields, hash, hashPart, initData (+8 more)
 
 ### Community 7 - "bookings.js"
-Cohesion: 0.11
-Nodes (45): Hard rules (break one = the change is wrong), Аналитика tab (server-computed), busy_slots view, byTime(), cancelMyBooking(), createBooking(), diff(), EMPTY (+37 more)
+Cohesion: 0.19
+Nodes (26): bookingsSnapshot(), byTime(), cancelMyBooking(), createBooking(), diff(), EMPTY, findSavedRequest(), fingerprint() (+18 more)
 
-### Community 8 - "_shared/analytics.js"
+### Community 8 - "AnalyticsSection.jsx"
 Cohesion: 0.15
-Nodes (29): NOV, NOW, addDays(), analyticsFor(), analyticsReport(), byStart(), CHART_MONTHS, inMonth() (+21 more)
+Nodes (26): NOV, NOW, currentMonthRange(), deltaLabel(), fDayMonth, fDayMonthYear, firstOfMonth(), fMonthLong (+18 more)
 
-### Community 9 - "ServicesSection.jsx"
-Cohesion: 0.23
-Nodes (13): createService(), deleteService(), updateService(), validateServiceFields(), BottomNav(), TABS, Icon(), PATHS (+5 more)
+### Community 9 - "AdminApp.jsx"
+Cohesion: 0.13
+Nodes (27): AdminApp(), TAB_TITLES, ThemeToggle(), useSyncTheme(), cancelBooking(), canMessageClient(), clientSeesStatus(), createService() (+19 more)
 
 ### Community 10 - "schema.sql"
 Cohesion: 0.11
 Nodes (29): bookings_client_created_idx, bookings_created_by_idx, bookings_guard_client, bookings_link_client, bookings_reminder_due_idx, bookings_reset_reminder, bookings_salon_client_idx, bookings_salon_day_idx (+21 more)
 
 ### Community 11 - "telegram.js"
-Cohesion: 0.16
-Nodes (24): contentSnapshot(), ContactScreen(), toggle(), WaitlistScreen(), atLeast(), botCanWrite(), cancelMessage(), copyText() (+16 more)
+Cohesion: 0.19
+Nodes (20): contentSnapshot(), ContactScreen(), toggle(), WaitlistScreen(), cancelMessage(), copyText(), greetingMessage(), HAS_TG_BACK (+12 more)
 
-### Community 12 - "formatPrice"
-Cohesion: 0.25
+### Community 12 - "toHHMM"
+Cohesion: 0.23
 Nodes (15): ackCancellation(), approveBooking(), Cancellations(), metaLine(), RequestsSection(), card(), clientMessage(), inviteMessage() (+7 more)
 
 ### Community 13 - "fixtures.js"
-Cohesion: 0.15
+Cohesion: 0.14
 Nodes (8): DAY, DAY, ORDER, CLIENT, MASTER, OWNER, test, withTelegram()
 
 ### Community 14 - "server.ts"
 Cohesion: 0.09
-Nodes (36): api Edge Function (single router), handleAnalytics(), PageResult, Query, Row, selectAll(), statusOf(), ROUTES (+28 more)
+Nodes (35): api Edge Function (single router), handleAnalytics(), PageResult, Query, Row, selectAll(), statusOf(), ROUTES (+27 more)
 
 ### Community 15 - "schedule.js"
-Cohesion: 0.14
-Nodes (33): agoRu(), blockedMinutesForDay(), bookingCountsByDay(), bookingsForDay(), buildDayRows(), eventGeometry(), fShortDate, hourLabels() (+25 more)
-
-### Community 16 - "AnalyticsSection.jsx"
-Cohesion: 0.14
-Nodes (25): react-day-picker@^9.14.0, react-day-picker, currentMonthRange(), deltaLabel(), fDayMonth, fDayMonthYear, firstOfMonth(), fMonthLong (+17 more)
+Cohesion: 0.13
+Nodes (30): agoRu(), blockedMinutesForDay(), bookingCountsByDay(), bookingsForDay(), buildDayRows(), eventGeometry(), fShortDate, hourLabels() (+22 more)
 
 ### Community 18 - "BookingSheet.jsx"
 Cohesion: 0.10
-Nodes (37): Master's own bookings and custom price, BOOKINGS, canMessageClient(), CHANNELS, clientFields(), clientResult(), CLIENTS, createClient() (+29 more)
+Nodes (37): Hard rules, Master's own bookings and custom price, BOOKINGS, CHANNELS, clientFields(), clientResult(), CLIENTS, createClient() (+29 more)
 
 ### Community 19 - "supabase.js"
-Cohesion: 0.17
-Nodes (21): openPolicy(), acceptConsent(), applySession(), authSnapshot(), functionError(), initAuth(), listeners, loadRole() (+13 more)
+Cohesion: 0.18
+Nodes (21): acceptConsent(), applySession(), authSnapshot(), functionError(), initAuth(), listeners, loadRole(), publish() (+13 more)
 
 ### Community 20 - "Design System: Owner Console"
 Cohesion: 0.11
 Nodes (15): First viewport: «Мастера» title, two summary cards, grouped list, Owner console surface brief (owner-html), admin.html (cabinet entry → src/admin/main.jsx), Design System: Owner Console, Owner console layout (560px column, safe-area, two screens no router), Secondary Ink (--ink-2), index.html (client entry → src/main.jsx), Playfair Display + Onest via Google Fonts (+7 more)
 
 ### Community 21 - "fake-supabase.js"
-Cohesion: 0.16
-Nodes (20): ANON_KEY, authUser(), b64url(), claims(), fakeJwt(), handle(), HOURS, initDataFor() (+12 more)
+Cohesion: 0.17
+Nodes (20): ANON_KEY, authUser(), b64url(), claims(), clientRow(), fakeJwt(), handle(), HOURS (+12 more)
 
 ### Community 22 - "reminders.js"
 Cohesion: 0.15
 Nodes (16): NOW, NOW, formatPrice(), fPrice, hhmm(), masterNotifyMessage(), pad(), dayLabel() (+8 more)
 
 ### Community 23 - "ClientsSection.jsx"
-Cohesion: 0.27
-Nodes (14): addClientComment(), botInviteLink(), deleteClient(), deleteClientComment(), sendClientInvite(), commentDate(), isBookingPast(), shortDate() (+6 more)
+Cohesion: 0.22
+Nodes (17): addClientComment(), botInviteLink(), deleteClient(), deleteClientComment(), sendClientInvite(), commentDate(), isBookingPast(), shortDate() (+9 more)
 
 ### Community 24 - "anon"
 Cohesion: 0.15
 Nodes (16): client_comments_client_idx, client_comments_salon_client_idx, public.approve_booking(), public.assert_client_slot(), public.attach_client_account(), public.cancel_own_booking(), public.client_comments, public.create_client_invite() (+8 more)
 
 ### Community 25 - "App.jsx"
-Cohesion: 0.14
-Nodes (21): react, react-dom, App(), BOOKING_STEPS, EMPTY_DRAFT, syncAndNotify(), changesToast(), lower() (+13 more)
+Cohesion: 0.13
+Nodes (22): react, react-dom, App(), BOOKING_STEPS, EMPTY_DRAFT, syncAndNotify(), refreshMyBookings(), resetMyBookings() (+14 more)
 
 ### Community 26 - "content.js"
-Cohesion: 0.16
-Nodes (15): Status polling and seen-map toasts, cached, EMPTY, listeners, publish(), refreshAll(), refreshBusy(), refreshContent() (+7 more)
+Cohesion: 0.18
+Nodes (14): busy_slots view, cached, EMPTY, listeners, publish(), refreshAll(), refreshBusy(), refreshContent() (+6 more)
 
 ### Community 27 - "owner.ts"
 Cohesion: 0.18
@@ -229,8 +232,8 @@ Cohesion: 0.13
 Nodes (15): client_invites_salon_client_idx, client_invites_salon_telegram_idx, clients_account_to_bookings, clients_link_account, clients_salon_user_idx, clients_salon_username_uq, clients_user_id_uq, public.bot_answer_client_invite() (+7 more)
 
 ### Community 29 - "store.js"
-Cohesion: 0.10
-Nodes (29): AdminApp(), TAB_TITLES, ThemeToggle(), useSyncTheme(), cancelBooking(), clientSeesStatus(), deleteBooking(), SignIn() (+21 more)
+Cohesion: 0.12
+Nodes (15): Status polling and seen-map toasts, adminSnapshot(), EMPTY, listeners, LOADERS, PARSE, PARTS, rawBookings (+7 more)
 
 ### Community 30 - "bot-setup.js"
 Cohesion: 0.15
@@ -254,15 +257,15 @@ Nodes (7): Before you start, Boundaries — you must not, Hand-offs, Hard rules,
 
 ### Community 36 - "owner.ts"
 Cohesion: 0.13
-Nodes (29): Action, BOT_TOKEN, botOrFail(), botStatus(), clientBotUsername(), Done, Fail, importEnvBots() (+21 more)
+Nodes (31): Action, BOT_TOKEN, botOrFail(), botStatus(), clientBotUsername(), Done, Fail, handleOwner() (+23 more)
 
-### Community 37 - "src/theme.js"
-Cohesion: 0.33
-Nodes (8): syncChrome(), apply(), currentTheme(), fromClient(), initTheme(), listeners, manual, toggleTheme()
+### Community 37 - "ui.jsx"
+Cohesion: 0.14
+Nodes (34): openPolicy(), subscribeContent(), useContent(), consentParagraphs(), AuthScreen(), ConsentScreen(), InfoScreen(), LocationScreen() (+26 more)
 
 ### Community 38 - "backend.md"
-Cohesion: 0.25
-Nodes (7): Before you start, Boundaries — you must not, Hand-offs, Hard rules, Output, Scope — you may edit, Validate
+Cohesion: 0.29
+Nodes (6): Before you start, Boundaries — you must not, Hand-offs, Output, Scope — you may edit, Validate
 
 ### Community 39 - "booking-status.spec.js"
 Cohesion: 0.18
@@ -297,52 +300,80 @@ Cohesion: 0.40
 Nodes (3): States: loading skeleton, stale notice, error, Positioning: Telegram-native and multi-tenant, How it works: booking saved first, then chat with prefilled text
 
 ### Community 47 - "cabinet/analytics.spec.js"
-Cohesion: 0.20
-Nodes (6): dayKey(), monthIndex(), PAST, pickRange(), DAY, clientRow()
+Cohesion: 0.60
+Nodes (4): dayKey(), monthIndex(), PAST, pickRange()
+
+### Community 50 - "_shared/analytics.js"
+Cohesion: 0.17
+Nodes (26): addDays(), analyticsFor(), analyticsReport(), byStart(), CHART_MONTHS, inMonth(), inRange(), isDayKey() (+18 more)
+
+### Community 51 - "devDependencies"
+Cohesion: 0.17
+Nodes (14): devDependencies, oxlint@^1.79.0, @playwright/test@^1.63.0, supabase@^2.119.0, @types/react@^19.2.18, @types/react-dom@^19.2.4, name, private (+6 more)
 
 ### Community 52 - "List row component (avatar, sparkline, count, chevron)"
 Cohesion: 0.67
 Nodes (3): Categorical avatar hues (--cat-1..8, per salon id), List row component (avatar, sparkline, count, chevron), Signature: Row Sparkline (6 bars)
 
 ### Community 65 - "architect.md"
-Cohesion: 0.16
-Nodes (9): Before you start, Boundaries, Every plan must answer, Output, Scope, Before you start, Checklist (CLAUDE.md is the reference — cite its heading), Output (+1 more)
+Cohesion: 0.33
+Nodes (5): Before you start, Boundaries, Every plan must answer, Output, Scope
 
 ### Community 66 - "client-bot.js"
 Cohesion: 0.09
 Nodes (37): VIEW, answerInvite(), Bot, call(), handleBot(), InviteIntent, inviteView(), loadBot() (+29 more)
 
+### Community 67 - "scripts"
+Cohesion: 0.25
+Nodes (8): scripts, add-master, build, dev, dev:login, e2e, lint, preview
+
 ### Community 68 - "public.salons"
 Cohesion: 0.14
 Nodes (19): master_claims_salon_idx, public.bot_claim_master(), public.claim_due_reminders(), public.master_claims, public.owner_actions, public.owner_bot_setup_result(), public.owner_create_master_claim(), public.owner_create_salon() (+11 more)
 
+### Community 69 - "vite"
+Cohesion: 0.33
+Nodes (4): vite@^8.2.2, @vitejs/plugin-react@^6.1.0, vite, @vitejs/plugin-react
+
+### Community 70 - "reviewer.md"
+Cohesion: 0.40
+Nodes (4): Before you start, Checklist (CLAUDE.md is the reference — cite its heading), Output, Ownership check
+
 ### Community 71 - "salon-bots.js"
-Cohesion: 0.26
-Nodes (9): is_master() / is_telegram_user() authorization, SALON_BOTS function secret, Salons (multi-tenancy boundary), parse(), isObj(), KEYS, parseSalonBots(), signInTokens() (+1 more)
+Cohesion: 0.39
+Nodes (6): parse(), isObj(), KEYS, parseSalonBots(), signInTokens(), stringifySalonBots()
 
 ### Community 72 - "SalonSection.jsx"
 Cohesion: 0.31
 Nodes (10): normalizeSettingsFields(), saveSettings(), SLOT_STEPS, validateSettingsFields(), GROUPS, LEAD_STEPS, leadLabel(), leadOptions() (+2 more)
 
+### Community 73 - "MyBookingsScreen.jsx"
+Cohesion: 0.24
+Nodes (16): changesToast(), lower(), formatPrice(), beforeLabel(), MyBookingsScreen(), RemindersRow(), serviceLabelForMessage(), serviceName() (+8 more)
+
+### Community 74 - "@supabase/supabase-js"
+Cohesion: 0.40
+Nodes (6): @supabase/supabase-js@^2.116.0, @supabase/supabase-js, fail(), setup(), must(), tomlSecret()
+
 ## Knowledge Gaps
 - **24 isolated node(s):** `First viewport: «Мастера» title, two summary cards, grouped list`, `Owner console layout (560px column, safe-area, two screens no router)`, `Accessibility: zoom on, fields ≥16px, contrast ≥4.5:1`, `Users: clients, masters, mini-app owners`, `Deployment: HTTPS tunnel, BotFather /newapp, static dist/` (+19 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 362 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 379 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **18 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `@playwright/test` connect `support.js` to `client-bot.js`, `master-config.mjs`, `package.json`, `salon-bots.js`, `_shared/analytics.js`, `formatPrice`, `fixtures.js`, `fake-supabase.js`, `reminders.js`, `owner.ts`, `bot-setup.js`, `telegram-init-data.js`?**
-  _High betweenness centrality (0.206) - this node is a cross-community bridge._
+- **Why does `@playwright/test` connect `support.js` to `client-bot.js`, `master-config.mjs`, `salon-bots.js`, `AnalyticsSection.jsx`, `toHHMM`, `fixtures.js`, `devDependencies`, `fake-supabase.js`, `reminders.js`, `owner.ts`, `bot-setup.js`, `telegram-init-data.js`?**
+  _High betweenness centrality (0.234) - this node is a cross-community bridge._
 - **What connects `First viewport: «Мастера» title, two summary cards, grouped list`, `Owner console layout (560px column, safe-area, two screens no router)`, `Accessibility: zoom on, fields ≥16px, contrast ≥4.5:1` to the rest of the system?**
   _24 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `support.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.052623261694058156 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `App.jsx` to `OwnerApp.jsx`, `DayPanel.jsx`, `MyBookingsScreen.jsx`, `package.json`, `ui.jsx`, `bookings.js`, `SalonSection.jsx`, `ServicesSection.jsx`, `telegram.js`, `formatPrice`, `schedule.js`, `AnalyticsSection.jsx`, `BookingSheet.jsx`, `supabase.js`, `ClientsSection.jsx`, `content.js`, `store.js`?**
-  _High betweenness centrality (0.160) - this node is a cross-community bridge._
+  _Cohesion score 0.05037481259370315 - nodes in this community are weakly interconnected._
+- **Why does `react` connect `App.jsx` to `OwnerApp.jsx`, `DayPanel.jsx`, `schedule.js`, `package.json`, `bookings.js`, `AnalyticsSection.jsx`, `AdminApp.jsx`, `telegram.js`, `toHHMM`, `schedule.js`, `BookingSheet.jsx`, `supabase.js`, `ClientsSection.jsx`, `content.js`, `store.js`, `ui.jsx`, `devDependencies`, `SalonSection.jsx`, `MyBookingsScreen.jsx`?**
+  _High betweenness centrality (0.173) - this node is a cross-community bridge._
 - **Should `OwnerApp.jsx` be split into smaller, more focused modules?**
   _Cohesion score 0.06712564543889846 - nodes in this community are weakly interconnected._
-- **Why does `Days off / one-off open days rule` connect `Asymmetric bookings RLS` to `schema.sql`, `bookings.js`?**
-  _High betweenness centrality (0.098) - this node is a cross-community bridge._
+- **Why does `Salons (multi-tenancy boundary)` connect `support.js` to `schema.sql`?**
+  _High betweenness centrality (0.099) - this node is a cross-community bridge._
 - **Should `master-config.mjs` be split into smaller, more focused modules?**
   _Cohesion score 0.10080645161290322 - nodes in this community are weakly interconnected._
