@@ -10,6 +10,8 @@ npm run build    # production build to dist/ — two separate bundles, see "Two 
 npm run preview  # serve the built dist/
 npm run lint     # oxlint (NOT eslint — config is .oxlintrc.json)
 npm run e2e      # Playwright, e2e/ — PW_CHANNEL=msedge to use an installed browser
+npm run dev:login -- --setup                     # once per local stack: dev salon "sandbox" (master «Ирина Тестова»), its fake bots in the local Vault, services, an owner row
+npm run dev:login -- [client|cabinet|owner] [--id N]  # signed "#tgWebAppData=…" link into "sandbox" (never main/beta — those belong to the integration tests); refuses unless VITE_SUPABASE_URL is localhost (.env.local); valid 1 h
 npx playwright test --project=unit         # initData signature validator, plain Node
 npx playwright test --project=integration --workers=1  # real Edge Function + RLS, local Supabase (see below)
 ```

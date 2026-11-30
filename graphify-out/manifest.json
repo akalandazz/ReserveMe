@@ -312,10 +312,10 @@
     "semantic_hash": "8cd199cf66ae7496889412bf0d6bb1ec"
   },
   "package.json": {
-    "mtime": 1796052700.912825,
-    "seen": 1796052782.12943,
-    "ast_hash": "9a95444221ecc67b644a94261811ac3c",
-    "semantic_hash": "9a95444221ecc67b644a94261811ac3c"
+    "mtime": 1796052956.455793,
+    "seen": 1796052971.3122716,
+    "ast_hash": "be6669365959667afd6cf642acd3ad36",
+    "semantic_hash": ""
   },
   "playwright.config.js": {
     "mtime": 1792942880.1280527,
@@ -690,8 +690,8 @@
     "semantic_hash": "5679cf0997913b23d54b05f84ab59668"
   },
   "supabase/add-salon.sql": {
-    "mtime": 1796052760.357177,
-    "seen": 1796052782.1295328,
+    "mtime": 1796052956.7238586,
+    "seen": 1796052971.3123689,
     "ast_hash": "3e036c2de3b60e1dee42ece89f8f7581",
     "semantic_hash": ""
   },
@@ -708,8 +708,8 @@
     "semantic_hash": "4937060ddb37e9d62243b6b4e650c094"
   },
   "supabase/functions/_shared/client-bot.js": {
-    "mtime": 1796052753.4037,
-    "seen": 1796052782.1295397,
+    "mtime": 1796052956.7248607,
+    "seen": 1796052971.3123753,
     "ast_hash": "9a81ccf4da52eda777ec414db142588c",
     "semantic_hash": ""
   },
@@ -768,8 +768,8 @@
     "semantic_hash": ""
   },
   "supabase/functions/api/bot.ts": {
-    "mtime": 1796052755.2758212,
-    "seen": 1796052782.1295562,
+    "mtime": 1796052956.7254326,
+    "seen": 1796052971.3123899,
     "ast_hash": "3629afc85cefc6ab1fb5cbee66aa15bf",
     "semantic_hash": ""
   },
@@ -840,9 +840,9 @@
     "semantic_hash": "245be001796a90cf695eccf3290c9f48"
   },
   "CLAUDE.md": {
-    "mtime": 1796052737.2692199,
-    "seen": 1796052782.1295931,
-    "ast_hash": "cc7015b80fc2134dcd3672cdbdf22ef7",
+    "mtime": 1796052956.711805,
+    "seen": 1796052971.3124235,
+    "ast_hash": "86060886e55d3aaadfb9611f249ede97",
     "semantic_hash": ""
   },
   "DESIGN.md": {
@@ -939,6 +939,12 @@
     "mtime": 1796047153.6802278,
     "seen": 1796048583.9314592,
     "ast_hash": "f9010cf201dbcaff57d2246b3dbb4f7a",
+    "semantic_hash": ""
+  },
+  "scripts/dev-login-url.mjs": {
+    "mtime": 1796052956.4571362,
+    "seen": 1796052971.3122776,
+    "ast_hash": "7ee6a6f09c703729552e60ad43f4b1a3",
     "semantic_hash": ""
   },
   "package-lock.json": {
