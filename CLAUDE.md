@@ -239,21 +239,29 @@ see another salon: reads are filtered (200 `[]`), master RPCs on a foreign id be
 as "not found" (`delete_client` → zeros), client RPCs → 403.
 
 - **The bot decides the salon.** Each salon has its own client (and cabinet) bot.
-  Their tokens and the client bot's webhook secret are **not in the database**: one
-  Edge Function secret `SALON_BOTS` holds them as JSON keyed by slug —
-  `{"main": {"client": "…", "cabinet": "…", "webhook_secret": "…"}}`
-  (`cabinet` optional — the client bot then opens the cabinet too). It's parsed once
-  per function instance by [_shared/salon-bots.js](supabase/functions/_shared/salon-bots.js)
-  (pure, `e2e/unit/salon-bots.spec.js`), behind `salonBots(slug)`/`clientBotToken(slug)`
-  in `_shared/server.ts`: a malformed entry drops **only that salon** (its sign-in
-  → 500 `not_configured`, no webhook), errors are logged without tokens. The
+  Their tokens and the client bot's webhook secret live in **Supabase Vault**
+  (`vault.secrets`, names `salon_bot:<salon id>:client|cabinet|webhook`), put there by
+  the owner console (`set_bots`, see «The owner console») or `add-master` through
+  `owner_set_salon_bots()`. `public.salon_bot_secrets` holds only what's safe to show —
+  bot ids (unique across **all** bots of all salons: one bot, one salon), usernames,
+  the Telegram setup result; it and `master_claims` are service role only (RLS on, no
+  policies, revoked). Functions read tokens through `salonBots(slug)` (async) in
+  `_shared/server.ts` → `salon_bot_tokens()` (service role only), cached per function
+  instance for 60 s — a replaced token reaches other instances within a minute.
+  **Legacy fallback:** a salon with no Vault row is read from the Edge Function secret
+  `SALON_BOTS` (JSON keyed by slug — `{"main": {"client": "…", "cabinet": "…",
+  "webhook_secret": "…"}}`, parsed once per instance by
+  [_shared/salon-bots.js](supabase/functions/_shared/salon-bots.js), pure,
+  `e2e/unit/salon-bots.spec.js`; a malformed entry drops only that salon). The console's
+  «Перенести» (`import_env_bots`) copies those entries into Vault with the same tokens
+  and webhook secret; after that the secret can be unset. The tests' `config.toml`
+  still uses `SALON_BOTS` for `main`/`beta`, so the fallback stays covered. The
   old `public.salon_bots` table is gone — `schema.sql` refuses to drop it while it
   still has rows (`supabase/export-salon-bots.sql` turns them into the secret's JSON).
-  The bot's Mini App URL in BotFather carries
-  `?salon=<slug>`; `salonSlug()` (`src/supabase.js`) sends it to `/api/auth`,
+  The bot's Mini App URL carries `?salon=<slug>` (the console sets the menu buttons
+  itself); `salonSlug()` (`src/supabase.js`) sends it to `/api/auth`,
   which validates `initData` **only** against that salon's tokens — the slug is a hint,
-  a wrong one is just a failed HMAC (401). No slug → salon 1 (`slug = 'main'`), whose
-  bots are in `SALON_BOTS` like any other's.
+  a wrong one is just a failed HMAC (401). No slug → salon 1 (`slug = 'main'`).
 - **One account, one salon.** `/api/auth` writes `profiles.salon_id` on first
   login; an account of another salon gets **403 `other_salon`** («уже записан к другому
   мастеру») and nothing is written. Never let the client or the cabinet write
@@ -278,25 +286,23 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
 - Reminders: `claim_due_reminders()` returns `salon_id`; `send-reminders` sends each
   salon's rows with that salon's client bot (429 on one bot doesn't stall another).
   `/api/bot` webhooks are `…/api/bot?salon=<slug>` with that salon's secret.
-- A new salon: «Подключить мастера» in the owner console (database part only), or
-  `npm run add-master -- masters/<name>.json` (`scripts/add-master.mjs`;
-  config format in `masters/example.json`, parsing/validation in
-  `scripts/master-config.mjs`, unit-tested). Both create it through
-  `owner_create_salon()` and store `master.telegramId` as
-  `salons.master_telegram_id`, so the role is granted on the master's first cabinet
-  login (no re-run needed). `add-master` is idempotent and is still the way to put the
-  bots into `SALON_BOTS`. Disabling/deleting a salon — the console only (see «The
-  owner console»). Real configs hold bot tokens and are
-  gitignored. Supabase never returns a secret's value, so the script keeps your copy of
-  `SALON_BOTS` in `masters/salon-bots.json` (`--bots-file`; gitignored; must exist —
-  `{}` for the first salon, a missing/empty file is refused so a fresh value can't
-  wipe the other salons), merges the salon in, and either tells you to paste the file
-  into the dashboard or, with `--write-secret`, sets that one secret through the
-  Management API (`SUPABASE_ACCESS_TOKEN`). Manual alternative: `supabase/add-salon.sql`
-  + an entry in `SALON_BOTS` + role grant with `and salon_id = <id>` +
-  `CLIENT_BOT_SALON=<slug> node scripts/setup-client-bot.mjs`.
-  A bot token can't belong to two salons: `parseSalonBots` drops every salon that
-  shares one, and `add-master` refuses it before writing anything.
+- A new salon — **the owner console, no terminal**: «Подключить мастера» (slug +
+  name) → paste the bot tokens the master made in @BotFather («Боты мастера»; the
+  server checks them with `getMe`, stores them in Vault and configures Telegram: webhook,
+  menu buttons, commands — `_shared/bot-setup.js`) → «Ссылка для мастера» (a one-use
+  `t.me/<client bot>?start=m_<code>`; the master opens it, `/api/bot` →
+  `bot_claim_master()` stores her Telegram id as `salons.master_telegram_id`, and the
+  role is granted on her first cabinet login — nobody looks up numeric ids). Typing the
+  Telegram id by hand stays as a fallback. `npm run add-master -- masters/<name>.json`
+  (`scripts/add-master.mjs`; config format in `masters/example.json`, parsing in
+  `scripts/master-config.mjs`, unit-tested) does the same in one go **plus** settings
+  and services, through the same `owner_create_salon()`/`owner_set_salon_bots()` and
+  `bot-setup.js`; it's idempotent, and its old `--bots-file`/`--write-secret` are gone
+  (refused with a message). Disabling/deleting a salon — the console only. Real
+  configs hold bot tokens and are gitignored. A bot can't belong to two salons:
+  `owner_set_salon_bots` refuses one already used by any salon in Vault (409
+  `bot_taken`), `api/owner` also checks the legacy `SALON_BOTS`, and the owner bot is
+  refused everywhere (409 `owner_bot`).
 - Service-role inserts (tests, SQL editor) must pass `salon_id` explicitly — the
   default is `null` there.
 - `e2e/integration/tenancy.spec.js` is the proof: add a case there for every new table,
@@ -355,16 +361,33 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
     `protected` — `schema.sql` would reseed it). Deletes every row of the salon in every
     salon table, `client_invites`, the `auth.users` of its profiles (profiles cascade)
     and the salon; `consents` stay (keyed by Telegram id, like `delete_client`).
-  - **Bot tokens are not handled by the console** — they still go into `SALON_BOTS`
-    via `add-master` or the dashboard. The overview only reports, per salon, booleans
-    `bots: { client, cabinet, webhook }` (`salonBotFlags()` in `_shared/server.ts`) and
-    `orphanBots` (slugs in `SALON_BOTS` without a salon — left after a purge; a new
-    salon with that slug would inherit those bots, so the console asks to remove them).
+  - `set_bots { salonId, client, cabinet? }` → `getMe` for each token (400
+    `bad_token` + `field`, 502 `telegram_unreachable`) → `owner_set_salon_bots()`
+    (Vault; keeps the webhook secret when the client bot is unchanged; also writes
+    `settings.client_bot_username`; `owner_actions 'set_bots'` with usernames only) →
+    `deleteWebhook` on a replaced client bot → Telegram setup, its result stored by
+    `owner_bot_setup_result()`; the answer's `result.setup` is `ok` or `partial`.
+  - `sync_bots { salonId }` — rerun the Telegram setup («Повторить»/«Настроить»).
+  - `master_link { salonId }` → `owner_create_master_claim()` (32-hex code, 7 days, a
+    new one voids the unclaimed old one; 409 `no_bots` without a client bot).
+  - `import_env_bots` — every salon still in `SALON_BOTS` and not in Vault is copied
+    there with the same tokens and webhook secret (so nothing has to be re-set).
+  - **Tokens never leave the server**: no response, log or `owner_actions` row carries
+    one. The overview reports per salon `bots: { client, cabinet, webhook, source
+    ("vault" | "env" | null), clientUsername, cabinetUsername, setupOk (null = never
+    run), setupError }`, `masterLink: { url, expiresAt } | null`, plus `envSalons`
+    (salons still on `SALON_BOTS` — the list shows «Перенести») and `orphanBots`
+    (`SALON_BOTS` slugs without a salon — a new salon with that slug would inherit
+    them, so the console asks to remove them). Purge deletes the salon's Vault
+    secrets (`salon_bot_secrets_drop`) and `deleteWebhook`s its client bot.
 - **UI** (`src/owner/`): Russian, list of masters sorted by this month (disabled ones
   last, dimmed) → master card (stats, 12-month stacked chart, month table, master
   accounts), «Подключить мастера» → «Новый мастер» form. `manage.jsx` holds the form,
-  «Подключение» (bots ✓/✗, master role, the `?salon=` URLs for @BotFather — at the top
-  of the card until everything is connected) and «Управление» (disable with an inline
+  «Подключение» (bot usernames, the «Боты мастера» token form — `type="password"`,
+  cleared after a save —, «Настройка в Telegram» with «Повторить», the master link
+  with «Переслать»/«Скопировать», the Telegram-id fallback, the mini-app URLs — at the
+  top of the card until everything is connected, including `setupOk !== false`), the
+  list's «Перенести» banner for `envSalons`, and «Управление» (disable with an inline
   confirm, enable, purge only when disabled, behind retyping the slug). Calls the route with a
   plain `fetch` (`api.js`) — it does **not** import `src/supabase.js`, `src/telegram.js`
   or `src/theme.js` (those pull in salon content); `tg.js`/`theme.js` there are its own.
@@ -455,11 +478,15 @@ seed, kept in the repo because the content is no longer in git otherwise.
     `profiles` row lacks `telegram_id` — delete those `auth.users` rows first (the
     old `reset-dev.sql` that wiped everything was removed on purpose).
   - **Deploying:** `schema.sql` (on a live single-salon base it
-    migrates everything into salon 1, `slug = 'main'`; re-runnable) → every salon's
-    bots in the `SALON_BOTS` secret (every further salon via `npm run add-master` or
-    `supabase/add-salon.sql`) → the rest of the secrets: `REMINDERS_CRON_SECRET`,
-    `CLIENT_APP_URL` (+ optional `CLIENT_PRIVACY_URL`; for the owner console
-    `OWNER_BOT_TOKEN`, owners as rows in `public.owners`) → **two functions**: `supabase functions deploy
+    migrates everything into salon 1, `slug = 'main'`; re-runnable; it also creates
+    the `supabase_vault` extension if missing) → the secrets: `REMINDERS_CRON_SECRET`,
+    `CLIENT_APP_URL` (+ optional `CLIENT_PRIVACY_URL`, `CLIENT_BOT_WEBHOOK_URL` — default
+    `<SUPABASE_URL>/functions/v1/api/bot`), `OWNER_BOT_TOKEN`, owners as rows in
+    `public.owners` → **two functions** (below) → every salon's bots from the owner
+    console. **Migrating a project that has `SALON_BOTS`:** keep the secret, deploy
+    `schema.sql` and both functions (they fall back to it), ship the frontend, press
+    «Перенести» in the console, check that the list no longer offers it and that sign-in
+    and the webhook work, then unset `SALON_BOTS` → **two functions**: `supabase functions deploy
     api --no-verify-jwt` (sign-in, client bot, invitations, master notifications, analytics, owner console) and `supabase functions
     deploy send-reminders --no-verify-jwt` (kept separate: only pg_cron calls it) →
     in the dashboard turn off sign-ups, the Email provider and Anonymous sign-ins
@@ -484,8 +511,7 @@ seed, kept in the repo because the content is no longer in git otherwise.
     `--workdir`) also pushes every `[edge_runtime.secrets]` entry from
     `supabase/config.toml` — the fake `SALON_BOTS` (every salon would stop signing
     in), `TELEGRAM_API_URL` (the test stub) and `CLIENT_APP_URL` — overwriting the
-    real ones. `secrets unset` is safe; `add-master --write-secret` sets only
-    `SALON_BOTS`.
+    real ones. `secrets unset` is safe.
 - **`bookings` RLS is asymmetric, unlike every other table**: a signed-in client may
   `insert` a row (`bookings_insert_client`: `status = 'new'`, `source = 'client'`,
   `user_id = auth.uid()`, `day` no earlier than yesterday **in Tbilisi** — the database

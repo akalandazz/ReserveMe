@@ -326,6 +326,55 @@ export function inviteAnswerReplies(intent, result, { appUrl = "" } = {}) {
   ];
 }
 
+/* ─── Ссылка для мастера ──────────────────────────────────────────
+   Владелец в консоли выдаёт мастеру t.me/<бот клиента>?start=m_<код>;
+   мастер жмёт «Запустить», бот получает "/start m_<код>", база
+   (bot_claim_master в schema.sql) записывает её Telegram id в салон —
+   роль мастера выдастся при входе в кабинет.                        */
+
+const MASTER_START = /^\/start(?:@\S+)?\s+m_([0-9a-f]{32})$/;
+
+/** "/start m_<код>" в личном чате → { code, telegramId, chatId } или null. */
+export function masterClaimUpdate(update) {
+  const msg = update?.message;
+  if (!msg?.chat || msg.chat.type !== "private" || !msg.from?.id) return null;
+  const m = MASTER_START.exec(typeof msg.text === "string" ? msg.text.trim() : "");
+  return m ? { code: m[1], telegramId: msg.from.id, chatId: msg.chat.id } : null;
+}
+
+/**
+ * Ответ на ссылку мастера. result — ответ bot_claim_master ('claimed',
+ * 'already', 'other_salon', 'invalid') или null — база не ответила.
+ * cabinetUrl — кнопка «Открыть кабинет» (web_app), если есть.
+ */
+export function masterClaimReplies(intent, result, { cabinetUrl = "" } = {}) {
+  const cabinet = appButton(cabinetUrl, "Открыть кабинет");
+  const withCabinet = (text) => (cabinet ? { text, reply_markup: { inline_keyboard: [cabinet] } } : { text });
+  let message;
+  if (result === "claimed" || result === "already") {
+    message = withCabinet(
+      [
+        "Готово! ✅ Вы — мастер в этом приложении.",
+        "",
+        cabinet
+          ? "Откройте кабинет кнопкой ниже: там расписание, заявки клиентов, услуги и цены."
+          : "Откройте кабинет по ссылке, которую прислал владелец приложения: там расписание, заявки, услуги и цены.",
+      ].join("\n")
+    );
+  } else if (result === "other_salon") {
+    message = {
+      text: "Этот аккаунт Telegram уже используется у другого мастера — стать мастером здесь с него не получится. Напишите владельцу приложения.",
+    };
+  } else if (result === "invalid") {
+    message = {
+      text: "Ссылка недействительна: её уже использовали, срок истёк или владелец выдал новую. Попросите новую ссылку.",
+    };
+  } else {
+    message = { text: "Не получилось — откройте ссылку ещё раз чуть позже." };
+  }
+  return [{ method: "sendMessage", body: { chat_id: intent.chatId, ...message } }];
+}
+
 const COMMAND_SECTIONS = { book: "book", contacts: "contacts", privacy: "privacy" };
 
 /** Текст бота отключённого салона (консоль владельцев): без кнопок в приложение. */

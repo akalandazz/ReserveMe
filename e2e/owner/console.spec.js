@@ -130,9 +130,11 @@ test.describe("управление мастерами", () => {
       masterTelegramId: 777123,
     });
     const setup = page.getByRole("list", { name: "Подключение" });
-    await expect(setup).toContainText("нет в SALON_BOTS");
-    await expect(setup).toContainText("выдастся при первом входе мастера в кабинет");
-    await expect(page.getByText("npm run add-master")).toBeVisible();
+    await expect(setup).toContainText("не подключён");
+    await expect(setup).toContainText("роль выдастся при первом входе");
+    // Ботов ещё нет — сразу форма для токенов, ссылки для мастера пока нет.
+    await expect(page.getByRole("form", { name: "Боты мастера" })).toBeVisible();
+    await expect(setup).toContainText("Ссылка — после подключения бота клиента.");
     await expect(page.getByText(/\/admin\.html\?salon=anna-nails$/)).toBeVisible();
 
     await page.getByRole("button", { name: "Мастера", exact: true }).click();
@@ -192,7 +194,7 @@ test.describe("управление мастерами", () => {
     await expect(page.getByRole("button", { name: /Нино/ })).toHaveCount(0);
     expect(actions(backend).at(-1).body).toMatchObject({ action: "purge", salonId: 2, slug: "beta" });
     // Боты beta остались в SALON_BOTS — консоль напоминает их убрать.
-    await expect(page.getByRole("note")).toContainText("«beta»");
+    await expect(page.getByRole("note")).toContainText("боты без мастера: «beta»");
   });
 
   test("основного мастера можно отключить, но не удалить", async ({ owner: { page } }) => {
@@ -203,23 +205,133 @@ test.describe("управление мастерами", () => {
     await expect(page.getByRole("button", { name: /Удалить навсегда/ })).toHaveCount(0);
   });
 
-  test("Telegram id мастера для салона без мастера", async ({ owner: { page, backend } }) => {
+  test("Telegram id мастера вместо ссылки — для салона без мастера", async ({ owner: { page, backend } }) => {
     await page.getByRole("button", { name: /gamma/ }).click();
     const setup = page.getByRole("list", { name: "Подключение" });
-    await expect(setup).toContainText("Telegram id мастера не указан");
-    await setup.getByRole("button", { name: "Указать Telegram id" }).click();
+    await expect(setup).toContainText("выдайте мастеру ссылку");
+    await setup.getByRole("button", { name: "Или указать Telegram id" }).click();
     await setup.getByLabel("Telegram id мастера").fill("4242");
     await setup.getByRole("button", { name: "Сохранить" }).click();
-    await expect(setup).toContainText("выдастся при первом входе мастера в кабинет");
+    await expect(setup).toContainText("роль выдастся при первом входе в кабинет");
     expect(actions(backend).at(-1).body).toMatchObject({ action: "set_master", salonId: 3, masterTelegramId: 4242 });
   });
 
-  test("подключённый мастер — «Подключение» внизу, всё отмечено", async ({ owner: { page } }) => {
+  test("подключённый мастер — «Подключение» внизу: логины ботов, настройка в порядке", async ({ owner: { page } }) => {
     await page.getByRole("button", { name: /Владислава/ }).click();
     const setup = page.getByRole("list", { name: "Подключение" });
-    await expect(setup).toContainText("есть в SALON_BOTS");
-    await expect(setup).toContainText("отдельный бот");
+    await expect(setup).toContainText("@main_book_bot");
+    await expect(setup).toContainText("@main_cab_bot");
+    await expect(setup).toContainText("вебхук, кнопки меню и команды");
     await expect(setup.locator(".mark.todo")).toHaveCount(0);
+    // Ботов можно заменить — форма открывается по кнопке и закрывается «Отменой».
+    await setup.getByRole("button", { name: "Заменить токены ботов" }).click();
+    const form = page.getByRole("form", { name: "Боты мастера" });
+    await expect(form).toBeVisible();
+    await form.getByRole("button", { name: "Отмена" }).click();
+    await expect(form).toHaveCount(0);
+  });
+
+  test("боты по токенам: проверка, сохранение, токены стёрты с экрана", async ({ owner: { page, backend } }) => {
+    const CLIENT_TOKEN = "999001:AAE-gamma-client-secret";
+    const CABINET_TOKEN = "999002:AAE-gamma-cabinet-secret";
+    await page.getByRole("button", { name: /gamma/ }).click();
+    const form = page.getByRole("form", { name: "Боты мастера" });
+    const submit = form.getByRole("button", { name: "Подключить ботов" });
+    await expect(submit).toBeDisabled();
+    // Поля — пароли: токен не виден на экране и в скриншоте.
+    await expect(form.getByLabel("Токен бота клиента")).toHaveAttribute("type", "password");
+    await form.getByLabel("Токен бота клиента").fill("не токен");
+    await expect(submit).toBeDisabled();
+    await form.getByLabel("Токен бота клиента").fill(` ${CLIENT_TOKEN} `);
+    await form.getByLabel("Токен бота кабинета").fill(CABINET_TOKEN);
+    await submit.click();
+
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup).toContainText("@gamma_book_bot");
+    await expect(setup).toContainText("@gamma_cab_bot");
+    await expect(setup).toContainText("вебхук, кнопки меню и команды");
+    await expect(form).toHaveCount(0);
+    expect(actions(backend).at(-1).body).toMatchObject({
+      action: "set_bots",
+      salonId: 3,
+      client: CLIENT_TOKEN,
+      cabinet: CABINET_TOKEN,
+    });
+    expect(await page.content()).not.toContain("gamma-client-secret");
+
+    // В списке — уже не «боты не подключены».
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    await expect(page.getByRole("button", { name: /gamma/ })).not.toContainText("боты не подключены");
+  });
+
+  test("токен не принят, бот чужой — ошибка у формы, ничего не сохранено", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: /gamma/ }).click();
+    const form = page.getByRole("form", { name: "Боты мастера" });
+    await form.getByLabel("Токен бота клиента").fill("999001:bad-token");
+    await form.getByRole("button", { name: "Подключить ботов" }).click();
+    await expect(page.getByRole("alert")).toContainText("Telegram не принял токен бота клиента");
+    await form.getByLabel("Токен бота клиента").fill("111111:AAE-main-client");
+    await form.getByRole("button", { name: "Подключить ботов" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Этот бот уже подключён к другому мастеру — у каждого мастера свои боты.");
+    expect(backend.ownerBots.gamma).toBeUndefined();
+    await expect(form.getByLabel("Токен бота клиента")).toHaveValue("111111:AAE-main-client");
+  });
+
+  test("настройка в Telegram не удалась — текст ошибки и «Повторить»", async ({ owner: { page, backend } }) => {
+    backend.ownerSetupFails = true;
+    await page.getByRole("button", { name: /gamma/ }).click();
+    await page.getByLabel("Токен бота клиента").fill("999001:AAE-gamma-client");
+    await page.getByRole("button", { name: "Подключить ботов" }).click();
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup).toContainText("setWebhook: 400 Bad Request: bad webhook");
+    await expect(setup).toContainText("тот же, что бот клиента");
+
+    backend.ownerSetupFails = false;
+    await setup.getByRole("button", { name: "Повторить" }).click();
+    await expect(setup).toContainText("вебхук, кнопки меню и команды");
+    expect(actions(backend).at(-1).body).toMatchObject({ action: "sync_bots", salonId: 3 });
+  });
+
+  test("ссылка для мастера: создать, переслать, заменить", async ({ owner: { page, backend } }) => {
+    await page.getByRole("button", { name: /gamma/ }).click();
+    await page.getByLabel("Токен бота клиента").fill("999001:AAE-gamma-client");
+    await page.getByRole("button", { name: "Подключить ботов" }).click();
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await setup.getByRole("button", { name: "Ссылка для мастера" }).click();
+
+    const url = setup.locator(".link-url");
+    await expect(url).toHaveText(/^https:\/\/t\.me\/gamma_book_bot\?start=m_[0-9a-f]{32}$/);
+    await expect(setup).toContainText("ждём, когда мастер откроет ссылку");
+    expect(actions(backend).at(-1).body).toMatchObject({ action: "master_link", salonId: 3 });
+    const first = await url.textContent();
+
+    // «Переслать» — окно выбора чата Telegram (вне Telegram — вкладка).
+    const popup = page.waitForEvent("popup");
+    await setup.getByRole("button", { name: "Переслать" }).click();
+    expect((await popup).url()).toContain(encodeURIComponent(first));
+
+    await setup.getByRole("button", { name: "Новая ссылка" }).click();
+    await expect(url).not.toHaveText(first);
+  });
+
+  test("ссылка без бота клиента — кнопки нет, подсказка", async ({ owner: { page } }) => {
+    await page.getByRole("button", { name: /gamma/ }).click();
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup.getByRole("button", { name: "Ссылка для мастера" })).toHaveCount(0);
+    await expect(setup).toContainText("Ссылка — после подключения бота клиента.");
+  });
+
+  test("боты из SALON_BOTS — «Перенести» в консоль одной кнопкой", async ({ owner: { page, backend } }) => {
+    const note = page.getByRole("note").filter({ hasText: "ещё в секрете SALON_BOTS" });
+    await expect(note).toContainText("«beta»");
+    await note.getByRole("button", { name: "Перенести" }).click();
+    await expect(note).toHaveCount(0);
+    expect(actions(backend).at(-1).body).toMatchObject({ action: "import_env_bots" });
+    await page.getByRole("button", { name: /Нино/ }).click();
+    const setup = page.getByRole("list", { name: "Подключение" });
+    await expect(setup).toContainText("@beta_book_bot");
+    // Вебхук настраивали руками — консоль не знает, проверить можно «Настроить».
+    await expect(setup.getByRole("button", { name: "Настроить" })).toBeVisible();
   });
 
   test("375px — «Новый мастер» и «Подключение» с длинными адресами без прокрутки вбок", async ({ owner: { page } }) => {
@@ -227,6 +339,12 @@ test.describe("управление мастерами", () => {
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     await page.getByRole("button", { name: /gamma/ }).click();
     await expect(page.getByRole("list", { name: "Подключение" })).toBeVisible();
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    // Длинная ссылка для мастера тоже переносится, а не тянет страницу вбок.
+    await page.getByLabel("Токен бота клиента").fill("999001:AAE-gamma-client");
+    await page.getByRole("button", { name: "Подключить ботов" }).click();
+    await page.getByRole("button", { name: "Ссылка для мастера" }).click();
+    await expect(page.locator(".link-url")).toBeVisible();
     expect(await overflow()).toBeLessThanOrEqual(0);
     await page.getByRole("button", { name: "Мастера", exact: true }).click();
     await page.getByRole("button", { name: "Подключить мастера" }).click();

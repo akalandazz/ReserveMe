@@ -144,13 +144,50 @@ test.describe("ownerReport", () => {
       bots: (slug) => flags[slug],
       botSlugs: ["main", "zeta", "alpha", "zeta"],
     });
-    expect(rep.salons[0].bots).toEqual({ client: true, cabinet: false, webhook: true });
-    expect(rep.salons[1].bots).toEqual({ client: false, cabinet: false, webhook: false });
-    expect(rep.salons[0]).toMatchObject({ masterExpected: true, masterJoined: false });
+    const none = { clientUsername: "", cabinetUsername: "", setupOk: null, setupError: "" };
+    expect(rep.salons[0].bots).toEqual({ client: true, cabinet: false, webhook: true, source: "env", ...none });
+    expect(rep.salons[1].bots).toEqual({ client: false, cabinet: false, webhook: false, source: null, ...none });
+    expect(rep.salons[0]).toMatchObject({ masterExpected: true, masterJoined: false, masterLink: null });
     expect(rep.orphanBots).toEqual(["alpha", "zeta"]);
+    // main — ещё из SALON_BOTS: консоль предложит перенести.
+    expect(rep.envSalons).toEqual(["main"]);
     expect(JSON.stringify(rep)).not.toContain("SECRET");
     // Без ботов в аргументах — всё «нет», без orphanBots.
     expect(ownerReport({ now: NOW, rows: [row({})] }).orphanBots).toEqual([]);
+  });
+
+  test("боты в Vault — логины и итог настройки; ссылка для мастера по id салона", () => {
+    const rep = ownerReport({
+      now: NOW,
+      rows: [row({}), row({ salon_id: 2, slug: "beta" })],
+      bots: (slug, id) =>
+        id === 2
+          ? {
+              client: true,
+              cabinet: true,
+              webhook: true,
+              source: "vault",
+              clientUsername: "beta_book_bot",
+              cabinetUsername: "beta_cab_bot",
+              setupOk: false,
+              setupError: "setWebhook: 400 Bad Request",
+            }
+          : undefined,
+      links: (id) => (id === 2 ? { url: "https://t.me/beta_book_bot?start=m_abc", expiresAt: "2026-12-05T10:00:00Z" } : undefined),
+    });
+    expect(rep.salons[1].bots).toEqual({
+      client: true,
+      cabinet: true,
+      webhook: true,
+      source: "vault",
+      clientUsername: "beta_book_bot",
+      cabinetUsername: "beta_cab_bot",
+      setupOk: false,
+      setupError: "setWebhook: 400 Bad Request",
+    });
+    expect(rep.salons[1].masterLink).toEqual({ url: "https://t.me/beta_book_bot?start=m_abc", expiresAt: "2026-12-05T10:00:00Z" });
+    expect(rep.salons[0].masterLink).toBeNull();
+    expect(rep.envSalons).toEqual([]);
   });
 });
 
@@ -200,6 +237,40 @@ test.describe("parseOwnerAction", () => {
     });
     expect(parseOwnerAction({ action: "purge", salonId: 2 }).field).toBe("slug");
     expect(parseOwnerAction({ action: "drop_table" })).toEqual({ ok: false, field: "action" });
+  });
+
+  test("set_bots: токен клиента обязателен, кабинета — нет; в ошибке только имя поля", () => {
+    const client = "123456789:AAE-client_token";
+    const cabinet = "987654321:AAE-cabinet_token";
+    expect(parseOwnerAction({ action: "set_bots", salonId: 2, client: ` ${client} `, cabinet })).toEqual({
+      ok: true,
+      action: "set_bots",
+      salonId: 2,
+      client,
+      cabinet,
+    });
+    // Без кабинета и «кабинет = клиент» — кабинет открывает бот клиента.
+    expect(parseOwnerAction({ action: "set_bots", salonId: 2, client }).cabinet).toBe("");
+    expect(parseOwnerAction({ action: "set_bots", salonId: 2, client, cabinet: client }).cabinet).toBe("");
+    for (const bad of ["", "abc", "123", ":abc", "12 3:abc", 42]) {
+      expect(parseOwnerAction({ action: "set_bots", salonId: 2, client: bad })).toEqual({ ok: false, field: "client" });
+    }
+    expect(parseOwnerAction({ action: "set_bots", salonId: 2, client, cabinet: "nope" })).toEqual({
+      ok: false,
+      field: "cabinet",
+    });
+    expect(parseOwnerAction({ action: "set_bots", client }).field).toBe("salonId");
+  });
+
+  test("sync_bots / master_link — id салона; import_env_bots — без полей", () => {
+    expect(parseOwnerAction({ action: "sync_bots", salonId: 4 })).toEqual({ ok: true, action: "sync_bots", salonId: 4 });
+    expect(parseOwnerAction({ action: "master_link", salonId: "4" })).toEqual({
+      ok: true,
+      action: "master_link",
+      salonId: 4,
+    });
+    expect(parseOwnerAction({ action: "master_link" }).field).toBe("salonId");
+    expect(parseOwnerAction({ action: "import_env_bots" })).toEqual({ ok: true, action: "import_env_bots" });
   });
 
   test("коды базы → ответ маршрута", () => {

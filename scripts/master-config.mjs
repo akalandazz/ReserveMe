@@ -264,10 +264,5 @@ function validTime(t) {
   return h <= 23 && m <= 59;
 }
 
-/** Адрес мини-аппа салона с ?salon=<slug>; cabinet — admin.html рядом. */
-export function salonAppUrl(appUrl, slug, { cabinet = false } = {}) {
-  const url = new URL(appUrl);
-  if (cabinet) url.pathname = url.pathname.replace(/\/?(index\.html)?$/, "/admin.html");
-  url.searchParams.set("salon", slug);
-  return url.toString();
-}
+// Адрес мини-аппа салона — общий с консолью владельцев (api/owner).
+export { salonAppUrl } from "../supabase/functions/_shared/bot-setup.js";
