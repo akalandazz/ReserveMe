@@ -9,7 +9,7 @@ npm run dev      # Vite dev server with HMR — serves index.html, admin.html, o
 npm run build    # production build to dist/ — one bundle per entry, see "Two apps" below
 npm run preview  # serve the built dist/
 npm run lint     # oxlint (NOT eslint — config is .oxlintrc.json)
-npm run e2e      # Playwright, e2e/ — PW_CHANNEL=msedge to use an installed browser
+npm run e2e -- --workers=1  # all Playwright projects; one worker when SUPABASE_IT_* is set (integration specs share one DB) — PW_CHANNEL=msedge to use an installed browser
 npm run add-master -- masters/<name>.json [--dry-run] [--no-legacy-bots]  # salon + bots + settings + services in one go (see «Salons»)
 npm run dev:login -- --setup                     # once per local stack: dev salon "sandbox" (master «Ирина Тестова»), its fake bots in the local Vault, services, an owner row
 npm run dev:login -- [client|cabinet|owner] [--id N]  # signed "#tgWebAppData=…" link into "sandbox" (never main/beta — those belong to the integration tests); refuses unless VITE_SUPABASE_URL is localhost (.env.local); valid 1 h
@@ -501,7 +501,9 @@ of the database shape in the repo (salon content itself lives only in the databa
        verification, all **from the function's IP** (default 30 per 5 min).
     5. Reminders: the two `vault.create_secret` calls from the header of
        `supabase/reminders-cron.sql`, then that file.
-    6. Frontend: `npm run build`, `dist/` to static HTTPS hosting (`vercel.json`).
+    6. Frontend: production `VITE_*` values in `.env.production` (it outranks a local
+       `.env.local` in a build), `npm run build`, `dist/` to static HTTPS hosting
+       (`vercel.json`).
     7. Each salon from the owner console: «Подключить мастера» → «Боты мастера» (the
        Telegram setup — webhook, commands, description, menu buttons — runs on save)
        → «Ссылка для мастера». After editing texts in `_shared/client-bot.js`, deploy

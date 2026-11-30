@@ -15,7 +15,7 @@ architecture reference** — read it before changing anything non-trivial.
 
 ## Prerequisites
 
-- Node.js 20.19+
+- Node.js `^20.19.0` or `>=22.12.0` (Vite 8's requirement)
 - Docker (for the local Supabase stack)
 
 ## Quick start (local, no real Telegram)
@@ -39,7 +39,12 @@ VITE_SUPABASE_ANON_KEY=<ANON_KEY from above>
 
 ```bash
 npm run dev:login -- --setup      # once: salon "sandbox", fake bots, services, owner
-npm run dev                       # http://localhost:5173
+npm run dev                       # http://localhost:5173 — keeps running
+```
+
+In a second terminal:
+
+```bash
 npm run dev:login                 # prints a signed link → open it as the client
 npm run dev:login -- cabinet      # …as the master
 npm run dev:login -- owner        # …as the owner
@@ -56,7 +61,7 @@ Opened without Telegram data, the apps load in a plain browser but stay signed o
 | `npm run build` | production build to `dist/` (separate bundle per app) |
 | `npm run preview` | serve `dist/` |
 | `npm run lint` | oxlint (not ESLint) |
-| `npm run e2e` | all Playwright tests (`PW_CHANNEL=msedge` to use an installed browser) |
+| `npm run e2e -- --workers=1` | all Playwright tests; one worker, because integration specs share and wipe one database (`PW_CHANNEL=msedge` to use an installed browser) |
 | `npm run add-master -- masters/<name>.json` | create a salon from a config (see `masters/example.json`) |
 
 ## Tests
@@ -64,6 +69,7 @@ Opened without Telegram data, the apps load in a plain browser but stay signed o
 All tests are Playwright, in three projects:
 
 ```bash
+npx playwright install chromium                          # once per machine (or PW_CHANNEL=msedge)
 npx playwright test --project=mobile-chromium            # UI, against an in-browser fake Supabase
 npx playwright test --project=unit                       # pure modules from supabase/functions/_shared
 npx playwright test --project=integration --workers=1    # real functions + RLS on the local stack
@@ -106,8 +112,8 @@ e2e/                 Playwright: miniapp, cabinet, owner, unit, integration, sup
    master confirms it in the cabinet. There is no push — both apps poll.
 4. **The client and cabinet are separate bundles.** Never import `src/screens` into
    `src/admin` or vice versa; each has its own CSS tokens (`index.css` / `admin.css`).
-5. **Bot tokens never touch the frontend.** They live in Supabase Vault, set from the
-   owner console.
+5. **Bot tokens stay on the server.** The owner console posts them once to `/api/owner`;
+   they are stored in Supabase Vault and never returned, logged or put in the bundle.
 
 ## Deploying (short version)
 
@@ -117,8 +123,9 @@ e2e/                 Playwright: miniapp, cabinet, owner, unit, integration, sup
    `supabase/config.toml`.
 3. `npx supabase functions deploy api --no-verify-jwt` and
    `npx supabase functions deploy send-reminders --no-verify-jwt`.
-4. Put `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in `.env`, run `npm run build`, and
-   host `dist/` on any static HTTPS host (`vercel.json` is included).
+4. Put the production `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in
+   `.env.production` — it outranks the local `.env.local` in a build — run
+   `npm run build`, and host `dist/` on any static HTTPS host (`vercel.json` is included).
 5. Connect masters and their bots from the owner console.
 
 Full checklist (auth settings, rate limits, reminders cron, migrations): the
