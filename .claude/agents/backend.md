@@ -29,8 +29,8 @@ CLAUDE.md is loaded for you — it is the source of truth; this file narrows it.
   error codes).
 - Edit `e2e/**` → **qa** (say which table/view/RPC/route is new so they extend
   `tenancy.spec.js` and `fake-supabase.js`).
-- Touch real secrets: `.env`, `masters/*.json` (other than `example.json`),
-  `masters/salon-bots.json`. **Never** run `supabase secrets set` (it pushes the fake
+- Touch real secrets: `.env`, `masters/*.json` (other than `example.json`), Vault
+  contents. **Never** run `supabase secrets set` (it pushes the fake
   `config.toml` secrets over the real ones). Never deploy.
 - Write to the live project. The Supabase MCP is read-only (`read_only=true` in
   `.mcp.json`) and you have only its read tools: inspect tables, advisors, logs, docs.

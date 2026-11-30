@@ -5,30 +5,35 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run dev      # Vite dev server with HMR — serves both index.html and admin.html
-npm run build    # production build to dist/ — two separate bundles, see "Two apps" below
+npm run dev      # Vite dev server with HMR — serves index.html, admin.html, owner.html, privacy.html
+npm run build    # production build to dist/ — one bundle per entry, see "Two apps" below
 npm run preview  # serve the built dist/
 npm run lint     # oxlint (NOT eslint — config is .oxlintrc.json)
 npm run e2e      # Playwright, e2e/ — PW_CHANNEL=msedge to use an installed browser
+npm run add-master -- masters/<name>.json [--dry-run] [--no-legacy-bots]  # salon + bots + settings + services in one go (see «Salons»)
 npm run dev:login -- --setup                     # once per local stack: dev salon "sandbox" (master «Ирина Тестова»), its fake bots in the local Vault, services, an owner row
 npm run dev:login -- [client|cabinet|owner] [--id N]  # signed "#tgWebAppData=…" link into "sandbox" (never main/beta — those belong to the integration tests); refuses unless VITE_SUPABASE_URL is localhost (.env.local); valid 1 h
-npx playwright test --project=unit         # initData signature validator, plain Node
-npx playwright test --project=integration --workers=1  # real Edge Function + RLS, local Supabase (see below)
+npx playwright test --project=unit         # pure modules (_shared/*, money, master-config), plain Node
+npx playwright test --project=integration --workers=1  # real Edge Functions + RLS, local Supabase (see below)
 ```
 
 All tests are Playwright, in three projects (`playwright.config.js`):
 
-- **`mobile-chromium`** (UI, `e2e/cabinet`, `e2e/miniapp`) — runs against its **own** Vite
-  server (port 5179) built with a fake `VITE_SUPABASE_URL`, and
-  `e2e/support/fake-supabase.js` answers the `/api/auth` route, Auth, PostgREST and
-  RPC in the browser, for both `admin.html` (`cabinet` fixture) and `index.html`
-  (`miniapp` fixture). `withTelegram(page, user)` (fixtures.js) stubs
-  `window.Telegram.WebApp` with a fake `initData` (`"e2e:<telegram id>"`) — the fake does
-  **not** check signatures. Never point these at the real project from `.env`, it would
-  write test clients into the master's base. The fake fails the test on any request it
-  doesn't handle; extend it when a new flow reads or writes a new table.
-- **`unit`** (`e2e/unit`) — `supabase/functions/_shared/telegram-init-data.js`, signing its
-  fixtures with its own `node:crypto` code (never with the module under test).
+- **`mobile-chromium`** (UI, `e2e/cabinet`, `e2e/miniapp`, `e2e/owner`) — runs against its
+  **own** Vite server (port 5179) built with a fake `VITE_SUPABASE_URL`, and
+  `e2e/support/fake-supabase.js` answers the `api` routes (`auth`, `invite`,
+  `master-notify`, `analytics`, `owner`), Auth,
+  PostgREST and RPC in the browser, for `admin.html` (`cabinet` fixture), `index.html`
+  (`miniapp` fixture) and `owner.html` (`owner` fixture). `withTelegram(page, user)`
+  (fixtures.js) stubs `window.Telegram.WebApp` with a fake `initData`
+  (`"e2e:<telegram id>"`) — the fake does **not** check signatures. Never point these at
+  the real project from `.env`, it would write test clients into the master's base. The
+  fake fails the test on any request it doesn't handle; extend it when a new flow reads
+  or writes a new table.
+- **`unit`** (`e2e/unit`) — the pure modules: `_shared/*.js` (initData, analytics,
+  reminders, master-notify, client-bot, bot-setup, owner, salon-bots), `src/money.js`,
+  `scripts/master-config.mjs`. The initData spec signs its fixtures with its own
+  `node:crypto` code (never with the module under test).
 - **`integration`** (`e2e/integration`) — the real Edge Functions (`api`: `/api/auth`, `/api/bot`, `/api/invite`, `/api/master-notify`, `/api/analytics`, `/api/owner`; `send-reminders`), PostgREST and
   the RLS from `schema.sql`, on a **local** Supabase in Docker (`npx supabase start …`,
   then `SUPABASE_IT_URL`/`SUPABASE_IT_ANON_KEY`/`SUPABASE_IT_SERVICE_KEY` from
@@ -42,7 +47,7 @@ All tests are Playwright, in three projects (`playwright.config.js`):
 
 ## Architecture
 
-Two Telegram Mini Apps in one repo, one React 19 + Vite 8 codebase:
+Three Telegram Mini Apps in one repo, one React 19 + Vite 8 codebase:
 
 - **The client** (`index.html` → `src/main.jsx` → `src/App.jsx`) — where a customer
   browses services, submits a booking request and moves or cancels their own bookings.
@@ -89,18 +94,18 @@ A booking is a *request*, never a confirmed appointment. When a client submits o
    with the client's JWT (2 s cap, result ignored), and the app returns home with a
    toast. The route reads the row **as the caller** (RLS — someone else's id is 404),
    writes only about a fresh (`created_at` < 5 min) `status = 'new'`,
-   `source = 'client'` row, and the salon's **cabinet bot** (the client bot when
-   `SALON_BOTS` has no `cabinet`) sends `masterNotifyMessage()`
+   `source = 'client'` row, and the salon's **cabinet bot** (the client bot when the
+   salon has no cabinet bot) sends `masterNotifyMessage()`
    ([_shared/master-notify.js](supabase/functions/_shared/master-notify.js), unit-tested)
    to every `role = 'master'` profile of the salon. **No database state**: no
    "notified" column, no retry, no write-access prompt in the cabinet (the master owns
    the bot and has started it) — a failed send (403, network) is only logged, and the
-   request is still in «Заявки». Repeats of one id are dropped per function instance. The client no
-   longer opens a chat for a **new** booking: no `sendToMaster`, no preview, no
+   request is still in «Заявки». Repeats of one id are dropped per function instance.
+   The client opens no chat for a **new** booking: no `sendToMaster`, no preview, no
    «Скопировать текст».
 
-Reschedules (`rescheduleMyBooking`) and the client's own cancellations still go the old
-way — saved first, then [`sendToMaster`](src/telegram.js) opens
+Reschedules (`rescheduleMyBooking`), the client's own cancellations and the waitlist
+go through the client instead — saved first, then [`sendToMaster`](src/telegram.js) opens
 `https://t.me/<логин мастера>?text=…` through `WebApp.openTelegramLink`, and the client
 sends the message themselves.
 
@@ -110,7 +115,7 @@ Consequences that constrain every change here:
   *before* the call — never after it, never in a `.then()` chained onto it. See
   `submit()` in [src/screens/BookingScreen.jsx](src/screens/BookingScreen.jsx).
 - **`?text=` prefill is deep-link behavior, not a documented Mini App API**, and can
-  silently fail. Every screen that still sends through it (reschedule, cancel, waitlist)
+  silently fail. Every screen that sends through it (reschedule, cancel, waitlist)
   therefore also renders the exact message in a `.msg-preview` block with a
   «Скопировать текст» fallback. Don't remove that.
 - **A decision travels back, but only as a status — there is no push.** The master
@@ -146,8 +151,8 @@ Consequences that constrain every change here:
   slots she closed by hand in the cabinet. The client reads only its *own* `bookings`
   rows (see below); `busy_slots` exposes day/start/duration only, no names.
   Two clients racing on the same slot is still possible — there is no reservation, only
-  a read — but the window is now the seconds between two refreshes, not days. The
-  master still resolves any collision by hand in the cabinet.
+  a read — but the window is the seconds between two refreshes. The master resolves
+  any collision by hand in the cabinet.
 - **Reminders are the one message the server sends by itself.** pg_cron
   (`supabase/reminders-cron.sql`, run once by hand, **not** part of `schema.sql`, so the
   test stack never fires it) POSTs every 10 min to the `send-reminders` Edge Function
@@ -169,7 +174,7 @@ Consequences that constrain every change here:
   ([src/legal.js](src/legal.js)) — dropping or widening them means bumping `POLICY_VERSION`.
 - **The cabinet opens a chat only with a Mini App client who has a Telegram username**
   (`canMessageClient()` in [src/admin/api.js](src/admin/api.js): `user_id` **and**
-  `client_username`, which for Mini App requests now comes from the verified profile).
+  `client_username`, which for Mini App requests comes from the verified profile).
   After «Подтвердить»/«Отклонить» in «Заявки», a save in the sheet
   that confirms, moves or changes the service, the sheet's «Отменить запись» and the
   trash icon (upcoming bookings only), it calls `openChatWith(username, text)`
@@ -178,7 +183,7 @@ Consequences that constrain every change here:
   `openTelegramLink` usually **closes the cabinet**, so the same rule as the client's
   `submit()` applies: the write goes first, the chat opens only on `res.ok`, never in a
   `.then()` of it. Everyone else — the master's own bookings, clients without a username
-  — gets the old toast and the sheet's preview + «Скопировать»; the cabinet never calls
+  — gets a toast and the sheet's preview + «Скопировать»; the cabinet never calls
   `sendToMaster` itself.
 
 ### Two apps: what's shared, what's isolated
@@ -204,10 +209,10 @@ booking flow, not the cabinet's day/week/month calendar
 
 ### Telegram integration
 
-- The WebApp SDK is loaded from a `<script>` tag in **both** [index.html](index.html)
-  and [admin.html](admin.html) — not as an npm dependency. It is reached only through
-  the `window.Telegram.WebApp` global — no import, no types. Keep that script
-  **synchronous and above** the module script in both files; that ordering is why
+- The WebApp SDK is loaded from a `<script>` tag in [index.html](index.html),
+  [admin.html](admin.html) and [owner.html](owner.html) — not as an npm dependency. It is
+  reached only through the `window.Telegram.WebApp` global — no import, no types. Keep
+  that script **synchronous and above** the module script in each file; that ordering is why
   `window.Telegram` exists at first render.
 - `window.Telegram` is `undefined` in a normal browser. Every access is optional-chained
   and must stay that way, otherwise plain-browser development breaks — the cabinet in
@@ -226,8 +231,8 @@ booking flow, not the cabinet's day/week/month calendar
   with the bot token and `auth_date` freshness
   ([supabase/functions/_shared/telegram-init-data.js](supabase/functions/_shared/telegram-init-data.js)).
   A booking's name/username come from `profiles` (written by that function from verified
-  data), never from the request body. Bot tokens live in the `SALON_BOTS` function
-  secret (see «Salons» below) — never in the database, never in the client.
+  data), never from the request body. Bot tokens live in Supabase Vault (see «Salons»
+  below) — never in a table, never in the client.
 
 ### Salons (tenants) — the boundary above every other rule
 
@@ -257,9 +262,7 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
   `e2e/unit/salon-bots.spec.js`; a malformed entry drops only that salon). The console's
   «Перенести» (`import_env_bots`) copies those entries into Vault with the same tokens
   and webhook secret; after that the secret can be unset. The tests' `config.toml`
-  still uses `SALON_BOTS` for `main`/`beta`, so the fallback stays covered. The
-  old `public.salon_bots` table is gone — `schema.sql` refuses to drop it while it
-  still has rows (`supabase/export-salon-bots.sql` turns them into the secret's JSON).
+  uses `SALON_BOTS` for `main`/`beta`, so the fallback stays covered.
   The bot's Mini App URL carries `?salon=<slug>` (the console sets the menu buttons
   itself); `salonSlug()` (`src/supabase.js`) sends it to `/api/auth`,
   which validates `initData` **only** against that salon's tokens — the slug is a hint,
@@ -272,7 +275,7 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
 - **Cross-row references are composite FKs with `salon_id`**: booking → service,
   client, account (`profiles(salon_id, id)`); client → account; comment → client. That's
   what stops a master from writing another salon's `user_id` into her booking (it would
-  appear in that client's «Мои записи»). Keys that used to be global are per salon:
+  appear in that client's «Мои записи»). Keys are per salon:
   `services (salon_id, id)`, `days_off`/`days_open (salon_id, day)`,
   `blocked_slots (salon_id, day, start_min)`, `settings (salon_id)`,
   `clients_salon_username_uq`, `bookings_no_overlap_ok` (two salons can confirm the
@@ -283,7 +286,7 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
   `assert_client_slot`). Any new definer function or view must do the same.
   The **one deliberate exception** is `owner_overview()` (the owner console, below):
   service role only, counts only.
-- Content is **no longer public**: anon reads nothing, `content.js` loads only after
+- Content is **not public**: anon reads nothing, `content.js` loads only after
   sign-in, and its cache key is per salon (`vs_content_v1:<slug>`).
 - Reminders: `claim_due_reminders()` returns `salon_id`; `send-reminders` sends each
   salon's rows with that salon's client bot (429 on one bot doesn't stall another).
@@ -299,8 +302,8 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
   (`scripts/add-master.mjs`; config format in `masters/example.json`, parsing in
   `scripts/master-config.mjs`, unit-tested) does the same in one go **plus** settings
   and services, through the same `owner_create_salon()`/`owner_set_salon_bots()` and
-  `bot-setup.js`; it's idempotent, and its old `--bots-file`/`--write-secret` are gone
-  (refused with a message). It can't read `SALON_BOTS` (a function secret), so it
+  `bot-setup.js`; it's idempotent (`--dry-run` checks the config and writes nothing). It can't read
+  `SALON_BOTS` (a function secret), so it
   refuses to write while any other salon has no bots in Vault — «Перенести» first, or
   `--no-legacy-bots` to confirm `SALON_BOTS` doesn't hold them. The Vault helpers
   `salon_bot_secret_get/put/_drop` accept only `salon_bot:<id>:…` names and are revoked
@@ -348,13 +351,13 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
   `public.owner_actions` row (service-role only, no FK — it outlives a purge), and the
   answer is the fresh overview plus `result`:
   - `create { slug, masterName, masterTelegramId? }` → `owner_create_salon()`: salon +
-    default `settings` in one transaction (the defaults live **only** there now —
+    default `settings` in one transaction (the defaults live **only** there —
     `add-salon.sql` and `add-master` call it too). 409 `slug_taken`.
   - `set_master { salonId, masterTelegramId|null }` → `owner_set_master()`: stores
     `salons.master_telegram_id`; the `profiles_grant_master` trigger (before insert/
     update of `salon_id`) makes that id `'master'` on its first sign-in **to that
     salon**, and an account already there gets the role at once. The only automatic
-    role grant; `/api/auth` itself still never writes `role`.
+    role grant; `/api/auth` itself never writes `role`.
   - `disable` / `enable { salonId }` → `owner_set_salon_disabled()`: `salons.disabled_at`.
     `current_salon_id()` returns `null` for a disabled salon (through the definer
     `salon_enabled()` — reading `salons` directly would recurse into its RLS), so every
@@ -415,8 +418,8 @@ Salon content lives in five Supabase tables (`settings` — one row per salon, `
 `days_off`, `days_open`, `info_blocks`), plus two tables that exist only for the cabinet
 (`bookings`, `blocked_slots`) and a view (`busy_slots`) that exposes availability
 without personal data — the client reads that view, never `bookings` itself.
-[supabase/schema.sql](supabase/schema.sql) is the schema and
-seed, kept in the repo because the content is no longer in git otherwise.
+[supabase/schema.sql](supabase/schema.sql) is the schema and seed — the only record
+of the database shape in the repo (salon content itself lives only in the database).
 
 - **Days off and one-off open days.** A date's hours come from one rule, written
   twice: `hours_for_day(day)` in `schema.sql` (used by `assert_client_slot` and
@@ -426,9 +429,8 @@ seed, kept in the repo because the content is no longer in git otherwise.
   hours; otherwise `settings.working_hours[dow]`. They change together. In the day
   panel a weekday that is off by schedule offers «Открыть только этот день»
   (`openDayOnce` → `days_open`, ± for its hours, «Закрыть день» deletes the row) and,
-  secondary, «Сделать рабочими все <четверги>» (the weekly schedule). Before
-  `days_open` existed the only button was the second one, which opened every such
-  weekday — don't fold them back together.
+  secondary, «Сделать рабочими все <четверги>» (the weekly schedule, opens every such
+  weekday) — keep them as two buttons.
 
 - The anon key ships **inside the bundle** — that is expected. The security boundary is
   RLS.
@@ -467,9 +469,10 @@ seed, kept in the repo because the content is no longer in git otherwise.
     `salon_id = current_salon_id()` (see «Salons» above) — never use it alone.
     `authenticated` has **no** write privilege on `profiles` at all (revoked; select own
     only) — nobody can promote themselves, and the client never writes `profiles`.
-  - **The master's role**: if the owner gave her Telegram id (console or `add-master`
-    → `salons.master_telegram_id`), the `profiles_grant_master` trigger grants it on
-    her first sign-in to that salon. Otherwise **by hand**: she opens the cabinet once
+  - **The master's role**: once `salons.master_telegram_id` is set (she opened the
+    console's «Ссылка для мастера», or the owner typed her id in the console or
+    `add-master`), the `profiles_grant_master` trigger grants it on her first sign-in
+    to that salon. Otherwise **by hand**: she opens the cabinet once
     from Telegram (gets her row as `'user'`, sees «Нет доступа»), then
     `update profiles set role = 'master' where telegram_id = <id> and salon_id = <salon>`
     in the SQL editor (snippet above `is_master()` in `schema.sql`, or `npm run
@@ -480,37 +483,31 @@ seed, kept in the repo because the content is no longer in git otherwise.
   - Bookings belong to the account (`bookings.user_id`), not the device: signing out
     clears the client's in-memory store (`resetMyBookings()`), and the same Telegram
     account on another device shows the same «Мои записи».
-  - Old e-mail accounts are not migrated: `schema.sql` refuses to run while a
-    `profiles` row lacks `telegram_id` — delete those `auth.users` rows first (the
-    old `reset-dev.sql` that wiped everything was removed on purpose).
-  - **Deploying:** `schema.sql` (on a live single-salon base it
-    migrates everything into salon 1, `slug = 'main'`; re-runnable; it also creates
-    the `supabase_vault` extension if missing) → the secrets: `REMINDERS_CRON_SECRET`,
-    `CLIENT_APP_URL` (+ optional `CLIENT_PRIVACY_URL`, `CLIENT_BOT_WEBHOOK_URL` — default
-    `<SUPABASE_URL>/functions/v1/api/bot`), `OWNER_BOT_TOKEN`, owners as rows in
-    `public.owners` → **two functions** (below) → every salon's bots from the owner
-    console. **Migrating a project that has `SALON_BOTS`:** keep the secret, deploy
-    `schema.sql` and both functions (they fall back to it), ship the frontend, press
-    «Перенести» in the console, check that the list no longer offers it and that sign-in
-    and the webhook work, then unset `SALON_BOTS` → **two functions**: `supabase functions deploy
-    api --no-verify-jwt` (sign-in, client bot, invitations, master notifications, analytics, owner console) and `supabase functions
-    deploy send-reminders --no-verify-jwt` (kept separate: only pg_cron calls it) →
-    in the dashboard turn off sign-ups, the Email provider and Anonymous sign-ins
-    (neither needs any of them) → raise *Authentication → Rate Limits → token
-    verifications*: every login is one OTP verification, and all of them come **from
-    the function's IP** (default 30 per 5 min) → master opens the cabinet once → grant
-    the role by SQL → reminders: the two `vault.create_secret` calls from the header of
-    `supabase/reminders-cron.sql`, then that file → client bot: nothing by hand —
-    the owner console's Telegram setup (`_shared/bot-setup.js`, on «Боты мастера»
-    save) sets the webhook, commands, description and menu buttons; after editing
-    the texts in `_shared/client-bot.js`, deploy `api` and press «Повторить» per
-    salon. A project that still runs the old separate `telegram-auth`, `client-bot`
-    and `client-invite`: deploy `api`, ship the frontend, re-point the webhook, then
-    delete those three (`send-reminders` and its cron job stay as they are).
-    A project that still has `public.salon_bots` (or the old `TELEGRAM_*_BOT_TOKEN`/
-    `CLIENT_BOT_WEBHOOK_SECRET` secrets for salon 1): follow the header of
-    `supabase/export-salon-bots.sql` — **secret first**, then deploy both functions,
-    check sign-in and the webhook, then `truncate public.salon_bots` and `schema.sql`.
+  - `schema.sql` refuses to run while a `profiles` row lacks `telegram_id` (an old
+    e-mail account) or while the retired `public.salon_bots` table still has rows
+    (`supabase/export-salon-bots.sql` exports them) — clean those up first.
+  - **Deploying**, in order:
+    1. `schema.sql` in the SQL editor (re-runnable; creates `supabase_vault` if missing).
+    2. Secrets: `REMINDERS_CRON_SECRET`, `CLIENT_APP_URL` (+ optional
+       `CLIENT_PRIVACY_URL`, `CLIENT_BOT_WEBHOOK_URL` — default
+       `<SUPABASE_URL>/functions/v1/api/bot`), `OWNER_BOT_TOKEN`; owners as rows in
+       `public.owners`. Full list in `_shared/server.ts`.
+    3. **Two functions**: `supabase functions deploy api --no-verify-jwt` (sign-in,
+       client bot, invitations, master notifications, analytics, owner console) and
+       `supabase functions deploy send-reminders --no-verify-jwt` (separate: only
+       pg_cron calls it).
+    4. Dashboard: turn off sign-ups, the Email provider and Anonymous sign-ins; raise
+       *Authentication → Rate Limits → token verifications* — every login is one OTP
+       verification, all **from the function's IP** (default 30 per 5 min).
+    5. Reminders: the two `vault.create_secret` calls from the header of
+       `supabase/reminders-cron.sql`, then that file.
+    6. Frontend: `npm run build`, `dist/` to static HTTPS hosting (`vercel.json`).
+    7. Each salon from the owner console: «Подключить мастера» → «Боты мастера» (the
+       Telegram setup — webhook, commands, description, menu buttons — runs on save)
+       → «Ссылка для мастера». After editing texts in `_shared/client-bot.js`, deploy
+       `api` and press «Повторить» per salon.
+    A salon still on `SALON_BOTS`: press «Перенести» in the console, check sign-in and
+    the webhook, then unset the secret.
     **Set project secrets in the dashboard** (*Edge Functions → Secrets*), never with
     `supabase secrets set` from this repo: the CLI (seen on v2.119, even with
     `--workdir`) also pushes every `[edge_runtime.secrets]` entry from
@@ -551,7 +548,7 @@ seed, kept in the repo because the content is no longer in git otherwise.
   reaches the client: `createBooking` shows the trigger's message and nothing is sent.
   Every write policy (and every read on `bookings`/`clients`/`client_comments`) checks
   `public.is_master()`, not just the `authenticated` role, because every client is
-  `authenticated` now (and Supabase's Anonymous Sign-ins hand it out too). Every master
+  `authenticated` (and Supabase's Anonymous Sign-ins hand it out too). Every master
   function (`free_slots`, `create_master_booking`, `update_master_booking`,
   `approve_booking`, `delete_client`) also starts with an explicit
   `if not is_master() then raise … errcode '42501'` → a clean **403**, instead of
@@ -574,8 +571,7 @@ seed, kept in the repo because the content is no longer in git otherwise.
   (`withClientNames`) overwrites each booking's `client_name`/`client_username` from
   its client, so a rename in «Клиенты» shows everywhere. The trigger never overwrites
   a non-empty client name, so a later request can't undo the master's rename.
-  Comments live in `client_comments` (the old `clients.note` and `clients.email`
-  columns are dropped).
+  Comments live in `client_comments`.
 - **A card the master creates is invisible to the client until it has an account**
   (`clients.user_id` → every booking's `user_id`; `client_stats.in_app`). All in
   `schema.sql` («Карточка клиента и его аккаунт мини-аппа»), tested end to end in
@@ -601,8 +597,9 @@ seed, kept in the repo because the content is no longer in git otherwise.
      подтверждения клиента», `accepted` «принял — ждём входа», `declined`, `expired`.
      Bookings stay normal `ok` bookings throughout. Codes: single-use, per salon,
      30 days; a master's account can't accept one.
-  `settings.client_bot_username` is filled by `npm run add-master` (`getMe`) and
-  editable in «Настройки» → профиль. Pure texts/parsing live in
+  `settings.client_bot_username` is filled when the bots are set (owner console
+  `set_bots` or `npm run add-master`, both via `getMe`) and editable in «Настройки» →
+  профиль. Pure texts/parsing live in
   `_shared/client-bot.js` (`inviteUpdate`, `inviteOffer`, …, unit-tested).
   `client_stats` derives `visit_count`/`last_visit_at` from **past confirmed**
   bookings and `favorite_service_id` from all confirmed ones (`status = 'ok'` — an
@@ -618,7 +615,7 @@ seed, kept in the repo because the content is no longer in git otherwise.
   field, prefilled with the list total (an edit with the same services: the agreed
   price). A different value goes as `p_price` to `create_master_booking`/
   `update_master_booking` (0–99 999, checked there and by `validatePrice()` in
-  `api.js`); an untouched one goes as `null` and the server computes it as before.
+  `api.js`); an untouched one goes as `null` and the server computes it.
   Changing the services resets it (`st.p`). Only `bookings.price` carries it — the
   `services` snapshot keeps list prices. Start times come from `free_slots(day, service_ids, exclude_id)` on the
   server (the date's hours via `hours_for_day`, overlaps with bookings and blocked slots, not in
@@ -642,8 +639,7 @@ seed, kept in the repo because the content is no longer in git otherwise.
   (`selectAll` in `store.js`) — a plain select stops silently at PostgREST's
   `max_rows` (1000 on Supabase). It pages up to the server's `count`, not "until a
   short page", so a lower `max_rows` can't truncate it again.
-  There is no separate approve/move/cancel UI in the day view anymore — that all lives
-  in the sheet, next to the message the master copies for the client
+  The day view has no separate approve/move/cancel UI — that all lives in the sheet, next to the message the master copies for the client
   ([src/admin/messages.js](src/admin/messages.js)). The one exception is the trash
   icon (day view card, and each «Предстоящие записи»/«Прошлые записи» row in
   «Клиенты»): it reminds nobody
@@ -664,7 +660,7 @@ seed, kept in the repo because the content is no longer in git otherwise.
   master registered herself writes from. It picks the contact link in «Клиенты» and the
   «Отправьте в …» hint; clients from Mini App requests leave it empty.
 - [src/content.js](src/content.js) is the client's read-only store — fetch,
-  `localStorage` cache, `useContent()`. It has **no mutation functions anymore**; all
+  `localStorage` cache, `useContent()`. It has **no mutation functions**; all
   writes to salon content happen through [src/admin/api.js](src/admin/api.js) instead.
   It caches to `localStorage` (`vs_content_v1`, `vs_content_v1:<slug>` for salons other
   than 1), read **synchronously at module load**,
@@ -690,8 +686,8 @@ seed, kept in the repo because the content is no longer in git otherwise.
   set and `<Screen>` shows the «данные могли устареть» note on every screen. Supabase
   requests from both apps bypass the HTTP cache (`cache: "no-store"` in `supabase.js`).
 - `App.jsx` gates the whole client tree on `content.settings` — without it there is
-  nothing to render, not even the crumb. There is no admin branch to check before that
-  gate anymore: the cabinet is a different bundle at a different URL, so a broken
+  nothing to render, not even the crumb. The cabinet is a different bundle at a
+  different URL, so a broken
   client database can't lock the master out of the screen that fixes it.
 - `createClient` (in `src/supabase.js`, shared by both apps) must keep
   `detectSessionInUrl: false` — Telegram opens the Mini App with a `#tgWebAppData=…`
@@ -725,10 +721,10 @@ month/week/day is showing) and each section's own edit-in-place state.
 | File | Role |
 |---|---|
 | [src/content.js](src/content.js) | Client's read-only salon content: fetch, `localStorage` cache, plus uncached availability from the `busy_slots` view (`refreshBusy()`). Exposed through `useContent()` — a `useSyncExternalStore` store, the same idiom as `theme.js`. **`getSnapshot` must return a cached object**; building a fresh one per call is an infinite render loop. No mutations — those live in `src/admin/api.js`. Imports `dateKey` from `schedule.js`; the dependency only ever runs that way, never back. |
-| [src/supabase.js](src/supabase.js) | Shared by both apps. Client (`persistSession: false` — the session never touches `localStorage`) + the session store (`useSession` → `{ status: "unknown" \| "signed" \| "no-telegram" \| "guest" \| "error", error, name, role }`, `signInWithTelegram`, `signOut`, `retryRole`; used by both apps) + `currentUserId()` and `withTimeout()` for `src/bookings.js`. `initAuth()` signs in from `initData` on every launch. Every export must survive `supabase === null` (env vars unset). |
-| [supabase/functions/api/](supabase/functions/api/index.ts) | **The app's server — one Edge Function `api`**, routed by the last path segment (`index.ts`): `/api/auth`, `/api/bot`, `/api/invite`, `/api/master-notify`, `/api/analytics`, one file each; env/clients/CORS/`sameSecret`/`clientBotToken` live in `_shared/server.ts` (Deno-only, shared with `send-reminders`). Deployed with `--no-verify-jwt` because sign-in and Telegram arrive without a JWT — **every route guards itself** (initData signature, the salon's webhook secret, or the caller's JWT checked by the database); a new route must too. Secrets are listed in `_shared/server.ts`. |
-| [api/auth.ts](supabase/functions/api/auth.ts) | The only way in: `POST { initData }` → validate (`_shared/telegram-init-data.js`, also used by `e2e/unit`) → find/create the account by `telegram_id` → Supabase session. Secrets `SALON_BOTS` (the salon's `client` + `cabinet` tokens), optional `INITDATA_MAX_AGE_SECONDS` (3600), `AUTH_EMAIL_DOMAIN`. Logs no initData, tokens or e-mails. |
-| [api/bot.ts](supabase/functions/api/bot.ts) | Webhook of the **client bot** (`…/api/bot?salon=<slug>`) — Russian info menu: `/start`/`/help` → greeting + inline buttons («Как записаться», «Перенос и отмена», «Напоминания», «Адрес и контакты», «Ваши данные», «Открыть запись» as `web_app`); a button edits the same message, «← Назад» returns. Any other text gets "this bot isn't read, write to @master". Texts, commands and the bot description live in `_shared/client-bot.js` (pure, `e2e/unit/client-bot.spec.js`); `_shared/bot-setup.js` (owner console, `add-master`) pushes the description/commands/webhook to Telegram. Also answers master invitations (`/start c_<code>`, «Принять»/«Отклонить» → `bot_client_invite`/`bot_answer_client_invite`); stores nothing else, checks `X-Telegram-Bot-Api-Secret-Token` = the salon's `webhook_secret` in `SALON_BOTS`, always answers 200. |
+| [src/supabase.js](src/supabase.js) | Shared by both apps. Client (`persistSession: false` — the session never touches `localStorage`) + the session store (`useSession` → `{ status: "unknown" \| "signed" \| "no-telegram" \| "consent" \| "guest" \| "error", error, name, role, reminders }`, `signInWithTelegram`, `acceptConsent`, `signOut`, `retryRole`, `setReminders`; used by both apps), `salonSlug()` + `currentUserId()` and `withTimeout()` for `src/bookings.js`. `initAuth()` signs in from `initData` on every launch. Every export must survive `supabase === null` (env vars unset). |
+| [supabase/functions/api/](supabase/functions/api/index.ts) | **The app's server — one Edge Function `api`**, routed by the last path segment (`index.ts`): `/api/auth`, `/api/bot`, `/api/invite`, `/api/master-notify`, `/api/analytics`, `/api/owner`, one file each; env/clients/CORS/`sameSecret`/`clientBotToken` live in `_shared/server.ts` (Deno-only, shared with `send-reminders`). Deployed with `--no-verify-jwt` because sign-in and Telegram arrive without a JWT — **every route guards itself** (initData signature, the salon's webhook secret, or the caller's JWT checked by the database); a new route must too. Secrets are listed in `_shared/server.ts`. |
+| [api/auth.ts](supabase/functions/api/auth.ts) | The only way in: `POST { initData }` → validate (`_shared/telegram-init-data.js`, also used by `e2e/unit`) → find/create the account by `telegram_id` → Supabase session. Checks against the salon's `client` + `cabinet` tokens (`salonBots(slug)`); optional secrets `INITDATA_MAX_AGE_SECONDS` (3600), `AUTH_EMAIL_DOMAIN`. Logs no initData, tokens or e-mails. |
+| [api/bot.ts](supabase/functions/api/bot.ts) | Webhook of the **client bot** (`…/api/bot?salon=<slug>`) — Russian info menu: `/start`/`/help` → greeting + inline buttons («Как записаться», «Перенос и отмена», «Напоминания», «Адрес и контакты», «Ваши данные», «Открыть запись» as `web_app`); a button edits the same message, «← Назад» returns. Any other text gets "this bot isn't read, write to @master". Texts, commands and the bot description live in `_shared/client-bot.js` (pure, `e2e/unit/client-bot.spec.js`); `_shared/bot-setup.js` (owner console, `add-master`) pushes the description/commands/webhook to Telegram. Also answers master invitations (`/start c_<code>`, «Принять»/«Отклонить» → `bot_client_invite`/`bot_answer_client_invite`); stores nothing else, checks `X-Telegram-Bot-Api-Secret-Token` = the salon's webhook secret (`salonBots(slug)`; mismatch → 401), otherwise always answers 200. Also handles `/start m_<code>` (master link → `bot_claim_master`) and answers a disabled salon with `disabledReplies()`. |
 | [api/invite.ts](supabase/functions/api/invite.ts) | «Пригласить в приложение» from the cabinet: `POST { client_id }` with the master's JWT → `create_client_invite` as her (all checks there) → if the card's client is already in the app, `sendMessage` of `inviteOffer` from the salon's client bot (403 → `mark_bot_unreachable`) → `{ code, sent }`. The JWT is checked by the database (the RPC runs as the caller), not by the platform. The answers arrive at `/api/bot`. Logs no token, chat id or code. |
 | [api/master-notify.ts](supabase/functions/api/master-notify.ts) | New-request notification: `POST { booking_id }` with the **client's** JWT (`notifyMaster` in `src/bookings.js`, right after `createBooking`) → the row read as the caller (someone else's → 404) → only if fresh `new`/`client` → `sendMessage` of `masterNotifyMessage` (`_shared/master-notify.js`) from the salon's cabinet bot (`cabinetBotToken`) to each master of that salon → `{ sent }`. Stores nothing, retries nothing. Logs no token or chat id. |
 | [supabase/functions/send-reminders/](supabase/functions/send-reminders/index.ts) | **A separate function** (only pg_cron calls it; deploying `api` doesn't touch it), `--no-verify-jwt`, shares `_shared/server.ts` with `api`. Reminder sender, called only by pg_cron (`x-cron-secret`). `claim_due_reminders()` → `sendMessage` from the client bot → `release_reminder`/`mark_bot_unreachable`. Text and outcome rules live in `_shared/reminders.js` (also used by `e2e/unit`). Secrets `REMINDERS_CRON_SECRET`, optional `CLIENT_APP_URL` (button «Мои записи»), `TELEGRAM_API_URL` (tests). Logs counts only. |
@@ -738,7 +734,7 @@ month/week/day is showing) and each section's own edit-in-place state.
 | [src/theme.js](src/theme.js) | Light/dark resolution and the manual override, shared by both apps. No React. |
 | [src/ui.jsx](src/ui.jsx) | Client-only presentational primitives. `<Screen>` owns the whole chrome — sticky crumb bar, toast slot, sticky footer. The footer is `position: sticky` inside a `100dvh` flex column, which is what keeps the last list row from hiding under the button without a padding hack. |
 | [src/admin/store.js](src/admin/store.js) | Cabinet's data store — same `useSyncExternalStore` idiom as `content.js`, but reads `bookings`/`blocked_slots` too, and only after `useSession()` is `"signed"` (RLS blocks `anon` from `bookings` entirely). `resetAdminData()` clears it on sign-out. `loadAdminData(parts)` reloads only the named parts (keys of `LOADERS`; all of them by default, and always all while the snapshot isn't `"ready"`), each with its own stale-response counter. `pollAdminData()` re-reads `bookings`/`clients` on a timer while the tab is visible — the cabinet's only channel for client-side changes. |
-| [src/admin/api.js](src/admin/api.js) | Every write the cabinet makes — services, `settings` (`saveWorkingHours`, `saveReminderHours`, and `saveSettings(patch)` for the profile/address/booking-rule columns: writes **only the keys passed**, validated by `validateSettingsFields()` against the same CHECKs as `schema.sql`; `map_url` must be `https://`), `days_off`, `blocked_slots`, `bookings`. Same `{ ok, error }`-never-throws idiom as the old `content.js` mutations, and every mutation reloads, on success, the store parts it may have changed (`run(query, parts)`). A new write must name everything it touches — e.g. a booking change also touches `clients`, because `client_stats` counts visits. |
+| [src/admin/api.js](src/admin/api.js) | Every write the cabinet makes — services, `settings` (`saveWorkingHours`, `saveReminderHours`, and `saveSettings(patch)` for the profile/address/booking-rule columns: writes **only the keys passed**, validated by `validateSettingsFields()` against the same CHECKs as `schema.sql`; `map_url` must be `https://`), `days_off`, `blocked_slots`, `bookings`. Every call returns `{ ok, error }` and never throws, and every mutation reloads, on success, the store parts it may have changed (`run(query, parts)`). A new write must name everything it touches — e.g. a booking change also touches `clients`, because `client_stats` counts visits. |
 | [src/admin/calendar.js](src/admin/calendar.js) | Cabinet's pure calendar math — month/week/day derivations from `bookings`/`blocked_slots`/`working_hours`. No React. Parallel to `schedule.js` but shaped for browsing any date, not just the client's next N bookable days. |
 | [src/admin/analytics.js](src/admin/analytics.js) + [_shared/analytics.js](supabase/functions/_shared/analytics.js) | The «Аналитика» tab. The numbers are computed **on the server**: `AnalyticsSection.jsx` → `fetchAnalytics({ from, to })` (`api.js`) → `/api/analytics` ([api/analytics.ts](supabase/functions/api/analytics.ts)), which reads `bookings` (non-cancelled) and `client_stats` **as the master** (RLS = her salon only; non-master → 403), pages past `max_rows`, and runs `analyticsReport()` from `_shared/analytics.js` (pure, Node + Deno; also used by `e2e/unit` and by the fake in UI tests). "Now" there is **Tbilisi wall-clock time** (`wallClock(…, "Asia/Tbilisi")` → `{ day, min }`), not the device clock; date math uses `Date.UTC`. The response exposes only `id/name/telegram_username/phone/channel` of a client card. `src/admin/analytics.js` keeps only device-side bits: `currentMonthRange`, `rangeLabel`, `monthLabel`, `monthTitle`, `deltaLabel`. The tab refetches on a period change and when a content fingerprint of the store's `bookings`/`clients` changes (`dataStamp`) — not on every unchanged poll; the last answer stays dimmed (`data-stale`) while a new one loads, and a failure shows «Повторить». Only `status = 'ok'` rows count: already started → «Заработано» (visits), not yet → «Ожидается»; requests never count. Money is the row's own `price` (several services, in «Популярные услуги»: the row's price split in proportion to the `services` snapshot prices — `servicesOf()` — so a custom price adds up). The period is `{ from, to }` (both days inclusive, default and «Сбросить» = this calendar month, `currentMonthRange`), chosen only in `RangePicker.jsx` — no quick picks — a `react-day-picker` grid, **not** `<input type="date">` (broken in Telegram iOS); «к прошлому периоду» compares totals with `previousRange()` (same whole months, else same days). Services and clients rank by visits only. The default period and the labels use the device clock (`dateKey`/`parseKey`); whether a booking is a visit or still ahead is decided by the server's Tbilisi clock (above). «Постоянные клиенты» open the card through `clientFocus` (cleared on every tab switch, so `ClientsSection` expands it also on mount); «Редко приходят» share `contactLink()` with «Клиенты» ([src/admin/contact.js](src/admin/contact.js)). Unit-tested in `e2e/unit/analytics.spec.js`; the route in `e2e/integration/analytics.spec.js` and `tenancy.spec.js`. Deploy `api` **before** a frontend that calls it — an old `api` answers 404 and the tab shows the error. |
 | [src/admin/components/](src/admin/components/) | One component per section of the cabinet page, plus `SignIn.jsx` and `Icons.jsx`. `CalendarSection.jsx` owns the month/week/day toggle and the selected date; `MonthGrid.jsx` wraps `react-day-picker` (custom `DayButton`, no default stylesheet — see `admin.css`); `WeekGrid.jsx` and `DayPanel.jsx` are hand-built, not calendar-library shaped. `SalonSection.jsx` («Настройки») edits the rest of `settings` in three groups — profile, address, booking rules — each with its own draft and «Сохранить» (like `ServicesSection`), while `ScheduleSection.jsx` saves working hours and reminders on every click. In `ServicesSection.jsx` the draft's array order **is** the service order: the drag handle — the only reorder control, there are no arrows — (`@dnd-kit/sortable`, one `PointerSensor` for mouse and finger — native HTML5 drag never fires on touch; the handle has `touch-action: none`, so only it starts a drag) reorder the draft, and «Сохранить» writes `services.sort = index + 1`, which both apps already `order by sort, id`. `time_of_day` and `info_blocks` are still SQL-only. `BookingSheet.jsx` is the one bottom sheet for bookings and clients, in three modes: `new` (the 4-step «Записать» wizard — client → service → day → time → check, from the Расписание header or a client card), `edit` (an existing booking or request, opened on the check step) and `client` («Новый клиент», or «Изменить» on a client with no upcoming booking). It shows errors inline, because the cabinet's toast sits in page flow under the backdrop, and reports back through `onDone({ toast, day?, view?, clientId? })`. |
@@ -748,16 +744,15 @@ duration, price, comment, status, cancelledBy }` — camelCase, normalized from 
 `bookings.js` (`toBooking`). `duration` and `price` are denormalized on the row on
 purpose: the master edits prices in the cabinet, and an old booking must keep showing
 what was agreed (`duration`, `price`, `service_name` columns), plus `service_id` can go
-`null` (`on delete set null`) if the service is deleted outright — the cabinet's service
-editor deletes for real, unlike the old admin's `active = false` hide. The old
-`bookings.client_token` column is dropped by `schema.sql`.
+`null` (`on delete set null`) if the service is deleted — the cabinet's service editor
+deletes for real.
 
 ### Several services in one booking
 
 A booking is **one row however many services it has** (1–`MAX_SERVICES` = 4), done
 back to back in one window. `bookings.services` is the server-written snapshot
 `[{ id, name, duration, price }]` in price-list order (`services.sort`, not tap order);
-the old columns are its totals — `duration`/`price` the sums, `service_name` the
+the scalar columns are its totals — `duration`/`price` the sums, `service_name` the
 names joined by « + », `service_id` the first service. Everything that reads one row
 (`busy_slots`, `bookings_no_overlap_ok`, reminders, toasts, «Заявки», the calendar,
 `client_stats`) therefore works unchanged. One rule, written twice and changed
@@ -766,13 +761,12 @@ together: `services_total(ids)` in `schema.sql` (used by `assert_client_slot`,
 `combineServices(pickServices(services, ids))` in `schedule.js` (client steps, the
 cabinet sheet). The client sends only `services: [{ id }]` — the guard rewrites the
 rest. Rejections: a duplicate id, more than 4, a missing/foreign id («Услуга не
-найдена»), a total over 600 min or 99 999 ₽. A row that predates the column was
-backfilled with its single service; `toBooking` also falls back to that shape. In the
+найдена»), a total over 600 min or 99 999 ₽. `toBooking` falls back to the single
+`service_id` shape when `services` is empty. In the
 cabinet sheet `st.s` is the ids joined by commas (`"manicure,pedicure"`, `""` = none),
 so comparisons and request keys stay plain strings; the service step ticks into
 `st.sp` and «Дальше» commits it. Changing RPC arguments means the cabinet and
-`schema.sql` must ship together: deploy `schema.sql` first (the old
-`free_slots(date, text, …)` etc. are dropped).
+`schema.sql` must ship together: deploy `schema.sql` first.
 
 ## Conventions
 
@@ -814,16 +808,12 @@ so comparisons and request keys stay plain strings; the service step ticks into
   Google Fonts in **both** [index.html](index.html) and [admin.html](admin.html), and
   reached through `--serif` / `--sans`, which carry system fallbacks for when the CDN
   is blocked.
-- `viewport-fit=cover` in both HTML entry points is required, otherwise
+- `viewport-fit=cover` in every HTML entry point is required, otherwise
   `env(safe-area-inset-*)` is 0 and a sticky footer sits under the home indicator.
 - Neither app has an input primitive: forms use a raw `<input>`/`<textarea>` with
   `className="field"` and a `<label className="eyebrow" htmlFor>`. Native controls
-  (`type="number"`, `time`, `date`, password reveal) theme themselves via `color-scheme`
-  on `:root` — do not add `-webkit-appearance` hacks.
-- The sign-in form (`src/admin/components/SignIn.jsx`, the cabinet's only gate) puts its
-  button **in the body** as `<button className="btn-primary inline">` rather than in a
-  sticky footer: with only two fields on screen, a sticky footer would sit right on top
-  of the password field when the Telegram keyboard opens.
+  (`type="number"`, `time`, `date`) theme themselves via `color-scheme` on `:root` — do
+  not add `-webkit-appearance` hacks.
 - `react-day-picker` (month grid in the cabinet) is themed with a fully custom
   `classNames`/`components` map in `MonthGrid.jsx` — **do not** import
   `react-day-picker/style.css`; it would bring in literal colors that don't track

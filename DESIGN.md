@@ -1,6 +1,6 @@
 ---
 name: Owner Console
-description: The read-only operator console (owner.html), built as a native Telegram grouped-list screen.
+description: The operator console (owner.html) — overview plus salon management, built as a native Telegram grouped-list screen.
 colors:
   grouped-ground: "#efeff4"
   section-surface: "#ffffff"
@@ -148,13 +148,13 @@ components:
 
 # Design System: Owner Console
 
-**Scope.** This file governs **only the owner console**: `owner.html` → `src/owner/` (`OwnerApp.jsx`, `charts.jsx`, tokens at the top of `src/owner/owner.css`). The repository holds three Mini Apps with three separate visual systems. The client app (`src/index.css`) and the master's cabinet (`src/admin/admin.css`) share an older system of their own (warm neutral surfaces, one magenta accent, Playfair Display with Onest) that is **not documented here**, and nothing below applies to them. Never import the owner tokens into those apps or the reverse: owners asked for the console to look nothing like the cabinet, so the two are never confused.
+**Scope.** This file governs **only the owner console**: `owner.html` → `src/owner/` (`OwnerApp.jsx`, `charts.jsx`, `manage.jsx`, tokens at the top of `src/owner/owner.css`). The repository holds three Mini Apps with three separate visual systems. The client app (`src/index.css`) and the master's cabinet (`src/admin/admin.css`) share an older system of their own (warm neutral surfaces, one magenta accent, Playfair Display with Onest) that is **not documented here**, and nothing below applies to them. Never import the owner tokens into those apps or the reverse: owners asked for the console to look nothing like the cabinet, so the two are never confused.
 
 ## Overview
 
 **Creative North Star: "The Native Settings Screen"**
 
-The console is a Telegram screen, not a dashboard product. An owner opens it a few times a month on a phone and should know where everything is before noticing any styling: a large title, two summary cards, then grouped inset lists exactly where Telegram's own settings put them. The user chose the category standard on purpose. The bar is Telegram's own UI, met at full craft rather than approximated.
+The console is a Telegram screen, not a dashboard product. An owner opens it on a phone — mostly to check the month, sometimes to connect or switch off a master — and should know where everything is before noticing any styling: a large title, two summary cards, then grouped inset lists exactly where Telegram's own settings put them. Management lives in the same grammar: action rows, inset forms and inline confirms inside groups, never modals. The user chose the category standard on purpose. The bar is Telegram's own UI, met at full craft rather than approximated.
 
 Colour comes from Telegram itself. Every ground, surface, ink, link and button colour reads a `--tg-theme-*` theme param first, and falls back to Telegram iOS light and dark values in a plain browser. The console adds its own colours in only two places, where the platform's are not good enough: a secondary ink (Telegram's hint colour falls below 4.5:1) and a validated three-series chart palette. Density is calm and list-shaped. The only motion is a short push when a master's card opens, plus a spinner on refresh.
 
@@ -193,7 +193,7 @@ The three series were checked with a palette validator in both themes. Dark mode
 - **Secondary Ink** (`--ink-2`): subtitles, labels, section headers, axis and column labels, footnotes. The console's own value, because Telegram's hint colour fails contrast.
 - **Quiet Glyph** (`--ink-3`): non-text marks only, meaning row chevrons, past sparkline bars and the chart baseline.
 - **Hairline** (`--line`): 0.5px separators, chart gridlines, the notice border.
-- **Growth Green / Slip Red** (`--good`, `--bad`): the month-over-month delta, up or down, and nothing else.
+- **Growth Green / Slip Red** (`--good`, `--bad`): the month-over-month delta, up or down. Slip Red also carries destructive actions («Отключить», «Удалить»), form errors, the «Отключён» badge and an unmet setup step; Growth Green a met one (`.mark.ok`/`.mark.todo`).
 
 ### Named Rules
 **The Borrowed Palette Rule.** Every ground, surface, ink and accent reads `var(--tg-theme-…, <iOS fallback>)`. A new colour role takes a theme param first and invents a value only when the param fails a measured test (contrast, series separation).
@@ -250,8 +250,9 @@ Rounding is limited to a few fixed radii. Groups, stat cards, the notice and the
 
 ### Buttons
 - **Shape:** the filled button uses the container radius (12px).
-- **Primary:** full-width, at least 50px tall, Telegram Button fill with On Button text, 600 at 17px. Used once, for «Повторить» on the error screen. At 0.6 opacity while busy.
-- **Text button:** Telegram Link text at 16px with an optional 16px stroke icon, 44px minimum tap height, no fill. Used for «Обновить» (its icon spins while loading), «Повторить» in the notice, and the browser-only back button. At 0.55 opacity when disabled.
+- **Primary:** full-width, at least 50px tall, Telegram Button fill with On Button text, 600 at 17px. Used for «Повторить» on the error screen and to submit a form («Создать», «Подключить ботов»). At 0.6 opacity while busy.
+- **Small button** (`.btn-small`): 44px tall, 10px radius, Pressed Fill with Telegram Link text, 600 at 16px; `.danger` turns the text Slip Red. Used inside inline confirms and next to inline fields («Переслать», «Скопировать», «Сохранить»).
+- **Text button:** Telegram Link text at 16px with an optional 16px stroke icon, 44px minimum tap height, no fill. Used for «Обновить» (its icon spins while loading), «Повторить» in the notice, and the browser-only back button; `.inline` (15px, 36px) for secondary actions inside a row. At 0.55 opacity when disabled.
 - **Focus:** a 2px Telegram Link outline at 2px offset. Inside a group or chart it moves to -2px offset so it isn't clipped.
 
 ### Cards / Containers
@@ -262,6 +263,15 @@ Rounding is limited to a few fixed radii. Groups, stat cards, the notice and the
 ### Navigation
 - **List row:** a full-width button with avatar, title/subtitle, 6-month sparkline, right-aligned count over delta, and a Quiet Glyph chevron. A press fills it with Pressed Fill and fires a selection haptic. There is no hover state, because this is a touch surface.
 - **Section header:** the uppercase 13px Secondary Ink label over each group, set 16px in to line up with row text. This is Telegram's own grouped-list header. It names the group below it and is never used as decoration over a heading.
+
+### Management
+- **Action row** (`.row.action`): a 50px row without an avatar, Telegram Link text at 16px, 16px inset; `.danger` for destructive actions. «Подключить мастера» on the list, «Отключить»/«Включить»/«Удалить» in «Управление» on a master's card.
+- **Form** (`.group.form`): fields stacked in one inset group, split by hairlines. Each `.field-row` holds a 13px Secondary Ink label, the field, and an optional 13px hint. Fields are 16px text, at least 44px tall, 10px radius, Grouped Ground fill with a 1px hairline border. Errors (`.form-error`) are 14px Slip Red under the group.
+- **Inline form** (`.inline-form`): a field and a small button on one wrapping line inside a row (the Telegram-id fallback).
+- **Inline confirm** (`.confirm`): replaces the action row in place with a 15px sentence and a row of small buttons; deleting also asks to retype the slug in a field. One confirm at a time.
+- **Setup checklist** (`.row.check`): a 22px round mark (✓ Growth Green, ! Slip Red, … Secondary Ink) beside a wrapping title and subtitle — bots, Telegram setup, master link.
+- **Copyable values** (`.code`, `.link-url`, `.url dd`): 14px, wrap anywhere, `user-select: all` so one tap selects the whole link.
+- **Disabled salon**: its list row is dimmed to 0.5 (title, avatar, count, sparkline) and sorted last; its card shows a Slip Red «Отключён» badge on Pressed Fill.
 
 ### Signature: Month Chart
 Twelve tappable columns of stacked bars (visits, upcoming, pending, from the bottom) on one baseline. Bars are at most 14px wide, with 2px gaps between segments and a 4px cap on the top segment. The left axis shows rounded values (0, half, top) in 11px Secondary Ink over hairline gridlines, and the baseline is Quiet Glyph. A tapped column takes a 6px Pressed Fill well and a bold label. Above the chart, the readout (month on the left, total on the right) and legend (swatch, label, tabular value, plus cancellations) describe the selected month. The month table below is the chart's text version.
@@ -289,5 +299,6 @@ Twelve tappable columns of stacked bars (visits, upcoming, pending, from the bot
 - **Don't** add shadows or card borders. Groups separate from the ground by tone alone.
 - **Don't** load a webfont or a second family. The system UI stack is the console's typeface.
 - **Don't** write a literal colour below the token blocks of `owner.css`.
-- **Don't** use Growth Green or Slip Red for anything except a month-over-month delta.
+- **Don't** use Growth Green or Slip Red outside their roles: the month-over-month delta, destructive actions, errors and setup status.
+- **Don't** open a modal or a new screen for a management step. Forms and confirms sit inline in their group.
 - **Don't** add a manual theme toggle. The console always follows Telegram's colour scheme, or the system's in a browser.

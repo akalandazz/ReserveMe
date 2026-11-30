@@ -14,17 +14,20 @@ web
 - **Masters** — one per salon; run their schedule, requests, clients, prices and analytics
   from the cabinet Mini App, often from a desktop browser as well as Telegram.
 - **Mini-app owners** — the people who run this deployment and connect masters to it. They
-  open the owner console from their own Telegram bot a few times a month, on a phone, for a
-  quick check: how many masters are connected, who is active this month, whose bookings are
-  growing or slipping. Masters and clients never see the console.
+  open the owner console from their own Telegram bot on a phone: a quick check (how many
+  masters are connected, who is active this month, whose bookings are growing or
+  slipping) and the occasional task — connecting a new master and her bots, disabling or
+  deleting one. Masters and clients never see the console.
 
 ## Product Purpose
 
 A booking request flow for independent beauty masters that lives inside Telegram: the
 client asks, the master confirms in her cabinet, nothing is double-booked. The owner
-console gives the operators a read-only overview of every connected master's activity
-by month. Success for the console: an owner understands the state of the whole platform
-within one screen, and one tap shows a single master's last twelve months.
+console gives the operators an overview of every connected master's activity by month
+and lets them connect a new master without a terminal. Success for the console: an
+owner understands the state of the whole platform within one screen, one tap shows a
+single master's last twelve months, and a new master is live after pasting two bot
+tokens and forwarding one link.
 
 ## Positioning
 
@@ -42,11 +45,15 @@ passwords — and multi-tenant: one deployment serves many masters, each fully i
 ## Capabilities and Constraints
 
 - UI copy is Russian in all three apps.
-- Owner console is read-only. It shows per salon: master name and @username, master
-  accounts with last sign-in, client count, and bookings per month for the last 12 months
-  (counted by appointment day), split into requests, confirmed, completed visits,
-  cancellations by client and by master, and source (client app vs entered by master).
-  "Bookings" in headline numbers = all bookings except cancelled ones.
+- The owner console shows per salon: master name and @username, master accounts with
+  last sign-in, client count, and bookings per month for the last 12 months (counted by
+  appointment day), split into requests, confirmed, completed visits, cancellations by
+  client and by master, and source (client app vs entered by master). "Bookings" in
+  headline numbers = all bookings except cancelled ones.
+- Its only writes are salon management: connect a master (slug + name), set her client
+  and cabinet bot tokens (checked with Telegram, stored server-side, never shown again),
+  send her a one-use link that grants the master role, disable/enable a salon, and
+  permanently delete a disabled one after retyping its slug.
 - Owners asked for the console to look like a distinct operator tool, not like the
   master's cabinet, so the two are never confused.
 - Revenue is **not** calculated in the owner console (undecided for later).
@@ -69,5 +76,4 @@ passwords — and multi-tenant: one deployment serves many masters, each fully i
 
 ## Accessibility & Inclusion
 
-- Zoom stays enabled; form fields ≥ 16px; text contrast ≥ 4.5:1 in both themes
-  (see the accessibility pass in commit 76b49b4).
+- Zoom stays enabled; form fields ≥ 16px; text contrast ≥ 4.5:1 in both themes.
