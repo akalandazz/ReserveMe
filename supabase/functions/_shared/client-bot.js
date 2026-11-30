@@ -1,8 +1,9 @@
 // Бот клиента: ответы на /start, /help и кнопки «что умеет бот».
 //
 // Обычный ESM без зависимостей, как reminders.js: его исполняют Edge
-// Function api/bot (Deno, вебхук), scripts/setup-client-bot.mjs (Node:
-// команды и описание бота в Telegram) и юнит-тест e2e/unit. Сети здесь
+// Function api/bot (Deno, вебхук), _shared/bot-setup.js (команды и
+// описание бота в Telegram — консоль владельцев и add-master) и юнит-тест
+// e2e/unit. Сети здесь
 // нет — botReplies() только решает, какие вызовы Bot API сделать.
 //
 // salon — строка settings (master_name, master_username, master_phone,

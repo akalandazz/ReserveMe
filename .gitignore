@@ -35,7 +35,6 @@ masters/*.json
 # Playwright
 test-results
 playwright-report
-scripts/setup-client-bot.cmd
 
 # graphify: commit graph.json, GRAPH_REPORT.md, manifest.json; the rest is per machine
 graphify-out/cache/
