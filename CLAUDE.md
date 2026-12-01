@@ -377,6 +377,15 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
     `deleteWebhook` on a replaced client bot → Telegram setup, its result stored by
     `owner_bot_setup_result()`; the answer's `result.setup` is `ok` or `partial`.
   - `sync_bots { salonId }` — rerun the Telegram setup («Повторить»/«Настроить»).
+  - **The app's address comes from the console.** `set_bots`/`sync_bots` carry
+    `appUrl` — the folder `owner.html` was opened from (`src/owner/api.js`, https
+    only; `parseAppUrl` in `_shared/owner.js` normalizes it). `api/owner` stores it
+    in `public.app_config` (one row, service role only, no `owner_actions` row);
+    `appBaseUrl()` in `_shared/server.ts` (cached 60 s) is what `api/bot`,
+    `send-reminders` and the setup's menu buttons use. The `CLIENT_APP_URL` secret,
+    when set, wins. No address at all → the setup is reported as not done
+    (`setupOk = false`), because without it the bots have no «Записаться» menu
+    button and no «Открыть запись»/«Мои записи» buttons.
   - `master_link { salonId }` → `owner_create_master_claim()` (32-hex code, 7 days, a
     new one voids the unclaimed old one; 409 `no_bots` without a client bot).
   - `import_env_bots` — every salon still in `SALON_BOTS` and not in Vault is copied
@@ -488,10 +497,11 @@ of the database shape in the repo (salon content itself lives only in the databa
     (`supabase/export-salon-bots.sql` exports them) — clean those up first.
   - **Deploying**, in order:
     1. `schema.sql` in the SQL editor (re-runnable; creates `supabase_vault` if missing).
-    2. Secrets: `REMINDERS_CRON_SECRET`, `CLIENT_APP_URL` (+ optional
-       `CLIENT_PRIVACY_URL`, `CLIENT_BOT_WEBHOOK_URL` — default
-       `<SUPABASE_URL>/functions/v1/api/bot`), `OWNER_BOT_TOKEN`; owners as rows in
-       `public.owners`. Full list in `_shared/server.ts`.
+    2. Secrets: `REMINDERS_CRON_SECRET`, `OWNER_BOT_TOKEN` (+ optional
+       `CLIENT_APP_URL` — without it the bots use the address the owner console
+       saved in `public.app_config`, see «The owner console»; `CLIENT_PRIVACY_URL`,
+       `CLIENT_BOT_WEBHOOK_URL` — default `<SUPABASE_URL>/functions/v1/api/bot`);
+       owners as rows in `public.owners`. Full list in `_shared/server.ts`.
     3. **Two functions**: `supabase functions deploy api --no-verify-jwt` (sign-in,
        client bot, invitations, master notifications, analytics, owner console) and
        `supabase functions deploy send-reminders --no-verify-jwt` (separate: only

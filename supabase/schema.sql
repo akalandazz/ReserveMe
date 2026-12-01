@@ -3679,6 +3679,23 @@ grant execute on function public.owner_set_master(smallint, bigint, bigint)     
 grant execute on function public.owner_set_salon_disabled(smallint, boolean, bigint) to service_role;
 grant execute on function public.owner_purge_salon(smallint, text, bigint)         to service_role;
 
+-- ─── app_config: адрес мини-аппа для ботов ──────────────────────
+--  Одна строка на деплой. client_app_url — каталог, где лежат index.html
+--  и admin.html (https://…/), без ?salon: салон добавляет сервер. Пишет
+--  api/owner, когда консоль владельцев (открытая по https) жмёт «Боты
+--  мастера» или «Повторить», — консоль знает свой адрес, сервер нет.
+--  Читают api/bot, send-reminders и api/owner: кнопки «Открыть запись» /
+--  «Мои записи» и кнопки меню ботов. Секрет CLIENT_APP_URL, если задан,
+--  важнее. Только service role, как owners.
+create table if not exists public.app_config (
+  id             boolean primary key default true check (id),
+  client_app_url text not null default ''
+                 check (client_app_url = '' or (client_app_url ~ '^https://[^\s?#]+/$' and length(client_app_url) <= 300)),
+  updated_at     timestamptz not null default now()
+);
+alter table public.app_config enable row level security;
+revoke all on public.app_config from anon, authenticated;
+
 -- ─── Триггерные функции — не RPC ────────────────────────────────
 --  Supabase по умолчанию даёт anon/authenticated execute на всё в public,
 --  и триггерные функции видны как /rest/v1/rpc/…. Вызвать их так нельзя

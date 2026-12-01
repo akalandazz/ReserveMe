@@ -18,7 +18,9 @@
 //                                консоли; по умолчанию — от SUPABASE_URL;
 //   REMINDERS_CRON_SECRET      — общий с cron-задачей (send-reminders);
 //   CLIENT_APP_URL             — необязательно: https-адрес мини-аппа, тогда
-//                                у сообщений бота кнопка в приложение;
+//                                у сообщений бота кнопка в приложение. Без
+//                                него — адрес, который сохранила консоль
+//                                владельцев (public.app_config);
 //   CLIENT_PRIVACY_URL         — необязательно: https-адрес privacy.html (bot);
 //   INITDATA_MAX_AGE_SECONDS   — необязательно, по умолчанию 3600 (auth);
 //   AUTH_EMAIL_DOMAIN          — необязательно, по умолчанию telegram.local (auth);
@@ -165,16 +167,69 @@ export async function cabinetBotToken(slug: string) {
   return bots?.cabinet || bots?.client || "";
 }
 
+const isHttps = (u: string) => /^https:\/\//.test(u);
+
+/** Секрет CLIENT_APP_URL — если задан (https), важнее адреса из консоли. */
 export const APP_URL = env("CLIENT_APP_URL");
 
+/** Сколько экземпляр помнит адрес из app_config — как токены ботов. */
+const APP_URL_CACHE_MS = 60_000;
+let appUrlCache: { at: number; url: string } | null = null;
+
+/**
+ * Адрес мини-аппа деплоя (каталог index.html / admin.html) или "":
+ * секрет CLIENT_APP_URL, иначе app_config.client_app_url — его сохраняет
+ * консоль владельцев («Боты мастера», «Повторить»). База не ответила — "",
+ * без кэша.
+ */
+export async function appBaseUrl(): Promise<string> {
+  if (isHttps(APP_URL)) return APP_URL;
+  if (appUrlCache && Date.now() - appUrlCache.at < APP_URL_CACHE_MS) return appUrlCache.url;
+  let data, error;
+  try {
+    ({ data, error } = await admin
+      .from("app_config")
+      .select("client_app_url")
+      .maybeSingle()
+      .abortSignal(AbortSignal.timeout(BOT_LOOKUP_TIMEOUT_MS)));
+  } catch {
+    error = { code: "timeout" };
+  }
+  if (error) {
+    console.error("app_config:", error.code ?? "error");
+    return "";
+  }
+  const stored = data?.client_app_url ?? "";
+  const url = isHttps(stored) ? stored : "";
+  appUrlCache = { at: Date.now(), url };
+  return url;
+}
+
+/** Запомнить адрес из консоли в app_config (тот же — не пишем). → false — база не приняла. */
+export async function saveAppBaseUrl(url: string): Promise<boolean> {
+  if (!isHttps(url)) return true;
+  if (appUrlCache?.url === url) return true;
+  const { error } = await admin
+    .from("app_config")
+    .upsert({ id: true, client_app_url: url, updated_at: new Date().toISOString() });
+  if (error) {
+    console.error("app_config:", error.code ?? "error");
+    return false;
+  }
+  appUrlCache = { at: Date.now(), url };
+  return true;
+}
+
 /** Адрес мини-аппа этого салона (кнопка в сообщениях бота) или "". */
-export function appUrlFor(slug: string) {
-  return /^https:\/\//.test(APP_URL) ? salonAppUrl(APP_URL, slug) : "";
+export async function appUrlFor(slug: string) {
+  const base = await appBaseUrl();
+  return base ? salonAppUrl(base, slug) : "";
 }
 
 /** Адрес кабинета этого салона (admin.html рядом с мини-аппом) или "". */
-export function cabinetUrlFor(slug: string) {
-  return /^https:\/\//.test(APP_URL) ? salonAppUrl(APP_URL, slug, { cabinet: true }) : "";
+export async function cabinetUrlFor(slug: string) {
+  const base = await appBaseUrl();
+  return base ? salonAppUrl(base, slug, { cabinet: true }) : "";
 }
 
 /** База адреса вебхука ботов клиента (без ?salon): CLIENT_BOT_WEBHOOK_URL или от SUPABASE_URL. */

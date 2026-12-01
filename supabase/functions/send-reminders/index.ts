@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
       release,
       markUnreachable: (tgId: number) => rpc("mark_bot_unreachable", { p_telegram_id: tgId }),
       now: new Date(),
-      appUrl: appUrlFor(salon.slug),
+      appUrl: await appUrlFor(salon.slug),
     });
     for (const k of ["sent", "unreachable", "retry", "drop"] as const) counts[k] += part[k];
   }

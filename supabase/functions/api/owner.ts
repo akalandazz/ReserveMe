@@ -25,6 +25,9 @@
 //       getMe → Vault (owner_set_salon_bots) → настройка в Telegram
 //       (вебхук, кнопки меню, команды — _shared/bot-setup.js);
 //   sync_bots { salonId }                          — настройку повторить;
+//   у set_bots и sync_bots — appUrl: каталог мини-аппа по адресу самой
+//       консоли (https://…/); сохраняется в app_config, им пользуются
+//       кнопки ботов, пока не задан секрет CLIENT_APP_URL;
 //   master_link { salonId }                        — ссылка для мастера
 //       t.me/<бот клиента>?start=m_<код> (owner_create_master_claim);
 //   import_env_bots                                — боты салонов из старого
@@ -45,8 +48,9 @@ import { OWNER_MONTHS, ownerActionError, ownerReport, parseOwnerAction } from ".
 import { validateInitData } from "../_shared/telegram-init-data.js";
 import {
   API_URL,
-  APP_URL,
   CORS,
+  appBaseUrl,
+  saveAppBaseUrl,
   SERVICE_KEY,
   admin,
   env,
@@ -117,6 +121,7 @@ const isFail = (x: unknown): x is Fail => typeof x === "object" && x !== null &&
 async function runSetup(salon: Salon) {
   const bots = await salonBots(salon.slug);
   if (!bots?.client) return { ok: false, error: "ботов нет" };
+  const appUrl = await appBaseUrl();
   const r = await setupSalonBots({
     ...tg,
     tokens: { client: bots.client, cabinet: bots.cabinet },
@@ -124,12 +129,19 @@ async function runSetup(salon: Salon) {
     webhookSecret: bots.webhookSecret,
     // Без secret_token вебхук не ставим: api/bot без него не пустит апдейт.
     webhookBase: bots.webhookSecret ? webhookBase() : "",
-    appUrl: APP_URL,
+    appUrl,
   });
   // Без secret_token вебхук не настроен — это не «всё готово», даже если
   // описание и кнопки прошли (бывает только у ботов из SALON_BOTS).
   if (r.ok && !bots.webhookSecret) {
     Object.assign(r, { ok: false, error: "нет secret_token вебхука — перенесите ботов в консоль («Перенести»)" });
+  }
+  // Без адреса мини-аппа нет кнопок меню и «Открыть запись» — тоже не готово.
+  if (r.ok && !appUrl) {
+    Object.assign(r, {
+      ok: false,
+      error: "адрес мини-аппа неизвестен — откройте консоль из бота владельца и нажмите «Повторить»",
+    });
   }
   if (!r.ok) console.error("owner: bot setup failed");
   if (bots.source === "vault") {
@@ -189,6 +201,7 @@ async function setBots(a: Action, by: number): Promise<Done> {
   if (status !== "ok") return serverError;
 
   forgetSalonBots(salon.slug);
+  await saveAppBaseUrl(a.appUrl);
   // Прежний бот клиента больше не этого салона — снять с него вебхук,
   // иначе он слал бы апдейты, которые api/bot уже не примет.
   if (before?.client && botIdOf(before.client) !== clientId) {
@@ -206,6 +219,7 @@ async function syncBots(a: Action): Promise<Done> {
   if (!salon) return notFound;
   forgetSalonBots(salon.slug);
   if (!(await salonBots(salon.slug))?.client) return { status: 409, error: "no_bots" };
+  await saveAppBaseUrl(a.appUrl);
   const setup = await runSetup(salon);
   return { result: { action: a.action, salonId: salon.id, setup: setup.ok ? "ok" : "partial" } };
 }

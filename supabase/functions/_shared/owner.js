@@ -30,6 +30,29 @@ function telegramId(v) {
   return Number.isSafeInteger(n) && n > 0 ? n : NaN;
 }
 
+/** Длина адреса мини-аппа: как app_config.client_app_url (schema.sql). */
+export const APP_URL_MAX = 300;
+
+/**
+ * Адрес мини-аппа от консоли → каталог https://хост/путь/ (там index.html
+ * и admin.html), без логина, ?query и #hash. undefined/"" — "" (не прислан);
+ * не https или кривой — null (ошибка).
+ */
+export function parseAppUrl(v) {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v !== "string" || v.length > APP_URL_MAX) return null;
+  let u;
+  try {
+    u = new URL(v.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || !u.hostname) return null;
+  const dir = u.pathname.replace(/[^/]*$/, "");
+  const out = `${u.origin}${dir}`;
+  return out.length <= APP_URL_MAX && /^https:\/\/[^\s?#]+\/$/.test(out) ? out : null;
+}
+
 /**
  * Тело POST /api/owner → действие владельца.
  *   { ok: true, action: "overview" }                          — без action;
@@ -37,9 +60,11 @@ function telegramId(v) {
  *   { ok: true, action: "set_master", salonId, masterTelegramId };
  *   { ok: true, action: "disable" | "enable", salonId };
  *   { ok: true, action: "purge", salonId, slug };
- *   { ok: true, action: "set_bots", salonId, client, cabinet } — токены
+ *   { ok: true, action: "set_bots", salonId, client, cabinet, appUrl } — токены
  *     ботов (cabinet "" — кабинет открывает бот клиента);
- *   { ok: true, action: "sync_bots" | "master_link", salonId };
+ *   { ok: true, action: "sync_bots", salonId, appUrl };
+ *   { ok: true, action: "master_link", salonId };
+ *   appUrl — каталог мини-аппа по адресу консоли (parseAppUrl), "" — нет;
  *   { ok: true, action: "import_env_bots" } — перенести SALON_BOTS в Vault;
  *   { ok: false, field } — что не так (ответ 400 bad_request).
  * Проверки — те же, что в owner_* (schema.sql); база проверит ещё раз.
@@ -60,9 +85,16 @@ export function parseOwnerAction(body) {
       if (!BOT_TOKEN.test(client)) return bad("client");
       const cabinet = typeof body?.cabinet === "string" ? body.cabinet.trim() : "";
       if (cabinet && !BOT_TOKEN.test(cabinet)) return bad("cabinet");
-      return { ok: true, action, salonId: id(), client, cabinet: cabinet === client ? "" : cabinet };
+      const appUrl = parseAppUrl(body?.appUrl);
+      if (appUrl === null) return bad("appUrl");
+      return { ok: true, action, salonId: id(), client, cabinet: cabinet === client ? "" : cabinet, appUrl };
     }
-    case "sync_bots":
+    case "sync_bots": {
+      if (!id()) return bad("salonId");
+      const appUrl = parseAppUrl(body?.appUrl);
+      if (appUrl === null) return bad("appUrl");
+      return { ok: true, action, salonId: id(), appUrl };
+    }
     case "master_link":
       return id() ? { ok: true, action, salonId: id() } : bad("salonId");
     case "create": {

@@ -226,6 +226,35 @@ test.describe("set_bots", () => {
   });
 });
 
+test.describe("адрес мини-аппа от консоли", () => {
+  test("set_bots / sync_bots сохраняют appUrl в app_config; секрет CLIENT_APP_URL важнее; клиентам не видно", async () => {
+    const s = await newSalon();
+    const client = freshToken("app-url");
+    const res = await act("set_bots", { salonId: s.id, client, appUrl: "https://console.example/sub/owner.html?x=1" });
+    expect(res.status, JSON.stringify(res.data)).toBe(200);
+    const row = (await admin("/rest/v1/app_config?select=client_app_url")).data;
+    expect(row).toEqual([{ client_app_url: "https://console.example/sub/" }]);
+    // В config.toml задан CLIENT_APP_URL — кнопки меню по нему, не по консоли.
+    const menu = calls.find((c) => c.method === "setChatMenuButton");
+    expect(menu.body.menu_button.web_app.url).toBe(`https://example.invalid/miniapp?salon=${s.slug}`);
+
+    // Не https — 400 с именем поля, база не тронута.
+    const bad = await act("sync_bots", { salonId: s.id, appUrl: "http://console.example/" });
+    expect(bad.status).toBe(400);
+    expect(bad.data).toEqual({ error: "bad_request", field: "appUrl" });
+    expect((await admin("/rest/v1/app_config?select=client_app_url")).data[0].client_app_url).toBe(
+      "https://console.example/sub/"
+    );
+
+    // Таблица — только service role: ни anon, ни вошедший клиент её не читают.
+    expect([401, 403]).toContain((await api("/rest/v1/app_config?select=client_app_url")).status);
+    const user = await signIn(tgUser("AppUrlIt"));
+    const asUser = await api("/rest/v1/app_config?select=client_app_url", { token: user.token });
+    expect([401, 403]).toContain(asUser.status);
+    await dropUser(user.uid);
+  });
+});
+
 test.describe("ссылка для мастера", () => {
   test("/start m_<код> → Telegram id в салоне, роль при входе; второй раз и чужому — недействительна", async () => {
     const s = await newSalon("link");
