@@ -5,6 +5,7 @@ import {
   monthKeys,
   ownerActionError,
   ownerReport,
+  parseAppUrl,
   parseOwnerAction,
 } from "../../supabase/functions/_shared/owner.js";
 
@@ -248,6 +249,7 @@ test.describe("parseOwnerAction", () => {
       salonId: 2,
       client,
       cabinet,
+      appUrl: "",
     });
     // Без кабинета и «кабинет = клиент» — кабинет открывает бот клиента.
     expect(parseOwnerAction({ action: "set_bots", salonId: 2, client }).cabinet).toBe("");
@@ -263,7 +265,12 @@ test.describe("parseOwnerAction", () => {
   });
 
   test("sync_bots / master_link — id салона; import_env_bots — без полей", () => {
-    expect(parseOwnerAction({ action: "sync_bots", salonId: 4 })).toEqual({ ok: true, action: "sync_bots", salonId: 4 });
+    expect(parseOwnerAction({ action: "sync_bots", salonId: 4 })).toEqual({
+      ok: true,
+      action: "sync_bots",
+      salonId: 4,
+      appUrl: "",
+    });
     expect(parseOwnerAction({ action: "master_link", salonId: "4" })).toEqual({
       ok: true,
       action: "master_link",
@@ -271,6 +278,25 @@ test.describe("parseOwnerAction", () => {
     });
     expect(parseOwnerAction({ action: "master_link" }).field).toBe("salonId");
     expect(parseOwnerAction({ action: "import_env_bots" })).toEqual({ ok: true, action: "import_env_bots" });
+  });
+
+  test("appUrl консоли: каталог по https, без ?query/#hash; иначе — ошибка поля", () => {
+    const client = "123456789:AAE-client_token";
+    expect(parseOwnerAction({ action: "sync_bots", salonId: 4, appUrl: "https://app.example/" }).appUrl).toBe(
+      "https://app.example/"
+    );
+    // owner.html и ?query → каталог.
+    expect(parseAppUrl("https://app.example/sub/owner.html?x=1#tgWebAppData=abc")).toBe("https://app.example/sub/");
+    expect(parseAppUrl("https://app.example")).toBe("https://app.example/");
+    expect(parseAppUrl(undefined)).toBe("");
+    for (const bad of ["http://app.example/", "javascript:alert(1)", "https://u:p@app.example/", "не адрес", 42]) {
+      expect(parseAppUrl(bad)).toBeNull();
+      expect(parseOwnerAction({ action: "set_bots", salonId: 2, client, appUrl: bad })).toEqual({
+        ok: false,
+        field: "appUrl",
+      });
+    }
+    expect(parseAppUrl(`https://app.example/${"x".repeat(300)}/`)).toBeNull();
   });
 
   test("коды базы → ответ маршрута", () => {

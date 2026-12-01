@@ -46,7 +46,21 @@ export function fetchOverview(initData) {
  * Токены уходят только в теле этого запроса — в ответе их нет.
  */
 export function ownerAction(initData, action, payload) {
-  return post({ ...payload, initData, action }, ACTION_TIMEOUT_MS);
+  const extra = action === "set_bots" || action === "sync_bots" ? appBase() : {};
+  return post({ ...payload, ...extra, initData, action }, ACTION_TIMEOUT_MS);
+}
+
+/**
+ * Каталог, где лежит консоль, — там же index.html и admin.html. Сервер не
+ * знает, где развёрнут фронтенд: запоминает этот адрес для кнопок ботов
+ * («Записаться», «Открыть запись»). Только https — иначе Telegram не примет.
+ */
+function appBase() {
+  const href = typeof window !== "undefined" ? window.location?.href : "";
+  if (!href) return {};
+  // globalThis: URL в этом модуле — адрес Supabase.
+  const dir = new globalThis.URL("./", href);
+  return dir.protocol === "https:" ? { appUrl: `${dir.origin}${dir.pathname}` } : {};
 }
 
 /** Код ошибки → { title, text, retry } для экрана. */
@@ -102,6 +116,7 @@ export function actionErrorText(code, field) {
       if (field === "masterTelegramId") return "Telegram id — только цифры.";
       if (field === "client") return "Токен бота клиента — вида 123456789:AAE… от @BotFather.";
       if (field === "cabinet") return "Токен бота кабинета — вида 123456789:AAE… от @BotFather.";
+      if (field === "appUrl") return "Адрес консоли не подходит для мини-аппа — откройте её из бота владельца.";
       return "Проверьте поля.";
     case "expired":
       return "Вход устарел — закройте консоль и откройте её заново.";

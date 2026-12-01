@@ -163,7 +163,7 @@ export async function handleBot(req: Request): Promise<Response> {
     return ok();
   }
 
-  const appUrl = appUrlFor(bot.slug);
+  const appUrl = await appUrlFor(bot.slug);
 
   // Ссылка для мастера из консоли владельцев — "/start m_<код>".
   const claim = masterClaimUpdate(update);
@@ -175,7 +175,7 @@ export async function handleBot(req: Request): Promise<Response> {
     });
     if (error) console.error("bot: bot_claim_master:", error.code ?? "error");
     const result = error || typeof data !== "string" ? null : data;
-    for (const { method, body } of masterClaimReplies(claim, result, { cabinetUrl: cabinetUrlFor(bot.slug) })) {
+    for (const { method, body } of masterClaimReplies(claim, result, { cabinetUrl: await cabinetUrlFor(bot.slug) })) {
       await call(bot.token, method, body);
     }
     return ok();
