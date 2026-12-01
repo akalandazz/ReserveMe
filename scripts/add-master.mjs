@@ -246,17 +246,20 @@ async function main() {
   // ─── 5. Роль мастера ────────────────────────────────────────────
   let roleDone = false;
   if (plan.telegramId) {
+    // Аккаунт — в ЭТОМ салоне: у того же человека может быть аккаунт
+    // клиента у другого мастера, он здесь ни при чём.
     const prof = await must(
       "profiles",
-      db.from("profiles").select("id, salon_id, role").eq("telegram_id", plan.telegramId).maybeSingle()
+      db
+        .from("profiles")
+        .select("id, role")
+        .eq("salon_id", salon.id)
+        .eq("telegram_id", plan.telegramId)
+        .maybeSingle()
     );
     if (!prof) {
       note(`роль: Telegram id ${plan.telegramId} ещё не входил — роль выдастся сама, когда он откроет свой кабинет`);
       roleDone = true;
-    } else if (prof.salon_id !== salon.id) {
-      fail(
-        `роль: аккаунт Telegram id ${plan.telegramId} уже в другом салоне (id ${prof.salon_id}) — один аккаунт, один салон`
-      );
     } else {
       if (prof.role !== "master") {
         await must("profiles: роль", db.from("profiles").update({ role: "master" }).eq("id", prof.id));

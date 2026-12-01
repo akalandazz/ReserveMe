@@ -293,8 +293,8 @@ export function clientRow(id, fields) {
  *  - loseBookingInsertResponse — вставка заявки сохраняет строку, но ответ
  *    обрывается (как потерянный ответ / таймаут на стороне клиента);
  *  - failAnalytics — текст отказа api/analytics (500; null — считает);
- *  - otherSalon — Telegram id, чей аккаунт принадлежит другому салону:
- *    api/auth отвечает 403 other_salon, как настоящая;
+ *  - authError — код, которым api/auth отказывает во входе (403, как
+ *    salon_disabled у настоящей); null — вход как обычно;
  *  - unhandled — запросы, которых подделка не знает (тест обязан упасть).
  */
 export async function installFakeSupabase(page) {
@@ -337,7 +337,7 @@ export async function installFakeSupabase(page) {
     failOwner: null,
     failOwnerAction: null,
     ownerOverviewDelay: 0,
-    otherSalon: new Set(),
+    authError: null,
     unhandled: [],
     nextId: 100,
   };
@@ -401,8 +401,8 @@ async function handle(route, state) {
     if (body.initData === "e2e:expired") return json(401, { error: "expired" });
     const tgId = Number(/^e2e:(\d+)$/.exec(body.initData ?? "")?.[1]);
     if (!tgId) return json(401, { error: "invalid_init_data" });
-    // Аккаунт другого салона — до согласия, как в настоящей функции.
-    if (state.otherSalon.has(tgId)) return json(403, { error: "other_salon" });
+    // Отказ салона (salon_disabled) — до согласия, как в настоящей функции.
+    if (state.authError) return json(403, { error: state.authError });
 
     // Согласие на ПДн — до аккаунта, как в настоящей функции.
     const consentKey = `${tgId}:${POLICY_VERSION}`;

@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { ENABLED, LOCAL_ONLY, admin, api, login, rpc, signIn, signInitData, tgUser } from "./support.js";
+import { ENABLED, IT, LOCAL_ONLY, POLICY_VERSION, admin, api, login, rpc, signIn, signInitData, tgUser } from "./support.js";
 
 // Консоль владельцев подключает и убирает мастеров — настоящий маршрут
 // api/owner (action) и owner_* из schema.sql на локальном стеке:
@@ -150,6 +150,39 @@ test.describe("роль мастера по Telegram id", () => {
     }
   });
 
+  test("ссылку мастера открывает клиент другого салона — мастер здесь, клиент там", async () => {
+    const m = tgUser("ClientThenMaster");
+    const cleanup = [];
+    try {
+      const asClient = await signIn(m, { token: MAIN_CLIENT_BOT });
+      cleanup.push(asClient.uid);
+      const code = (await rpc("owner_create_master_claim", { p_id: BETA.id }, IT.service)).data;
+      const claim = await rpc(
+        "bot_claim_master",
+        { p_salon: BETA.id, p_code: code, p_telegram_id: m.id },
+        IT.service
+      );
+      expect(claim.data).toBe("claimed");
+
+      const asMaster = await signIn(m, { token: BETA_CABINET_BOT, salon: BETA.slug });
+      cleanup.push(asMaster.uid);
+      expect(asMaster.uid).not.toBe(asClient.uid);
+      const roles = (await admin(`/rest/v1/profiles?telegram_id=eq.${m.id}&select=salon_id,role&order=salon_id`))
+        .data;
+      expect(roles).toEqual([
+        { salon_id: 1, role: "user" },
+        { salon_id: BETA.id, role: "master" },
+      ]);
+      // В бете — мастер, в салоне 1 — клиент: мастерские функции там закрыты.
+      const slots = (token) => rpc("free_slots", { p_day: "2030-01-07", p_service_ids: ["manicure"] }, token);
+      expect((await slots(asMaster.token)).status).toBe(200);
+      expect((await slots(asClient.token)).status).toBe(403);
+    } finally {
+      await act("set_master", { salonId: BETA.id, masterTelegramId: null });
+      for (const uid of cleanup) await dropUser(uid);
+    }
+  });
+
   test("set_master уже вошедшему в салон — роль сразу", async () => {
     const m = tgUser("LateMaster");
     const s = await signIn(m, { token: BETA_CABINET_BOT, salon: BETA.slug });
@@ -260,7 +293,7 @@ test.describe("purge", () => {
       return res.data[0];
     };
     await post("/rest/v1/profiles", { id: uid, telegram_id: tg.id, salon_id: id });
-    await post("/rest/v1/consents", { telegram_id: tg.id, version: "it-purge" });
+    await post("/rest/v1/consents", { telegram_id: tg.id, salon_id: id, version: "it-purge" });
     await post("/rest/v1/services", { salon_id: id, id: "manicure", name: "Маникюр", price: 100, duration: 60 });
     const client = await post("/rest/v1/clients", { salon_id: id, name: "Клиент удаляемого", user_id: uid });
     await post("/rest/v1/client_comments", { salon_id: id, client_id: client.id, body: "комментарий" });
@@ -278,6 +311,8 @@ test.describe("purge", () => {
       user_id: uid,
     });
     const betaBefore = (await admin(`/rest/v1/settings?salon_id=eq.${BETA.id}&select=salon_id`)).data;
+    // Тот же человек — клиент и в салоне 1: этот аккаунт удаление не трогает.
+    const elsewhere = await signIn(tg);
 
     await act("disable", { salonId: id });
     const res = await act("purge", { salonId: id, slug });
@@ -302,10 +337,17 @@ test.describe("purge", () => {
       expect(got.data, table).toEqual([]);
     }
     expect((await admin(`/auth/v1/admin/users/${uid}`)).status).toBe(404);
-    // Согласие остаётся (как после delete_client), журнал — тоже.
-    expect((await admin(`/rest/v1/consents?telegram_id=eq.${tg.id}&select=version`)).data).toEqual([
-      { version: "it-purge" },
+    expect((await admin(`/rest/v1/profiles?telegram_id=eq.${tg.id}&select=id,salon_id`)).data).toEqual([
+      { id: elsewhere.uid, salon_id: 1 },
     ]);
+    // Согласия остаются (как после delete_client), журнал — тоже.
+    expect(
+      (await admin(`/rest/v1/consents?telegram_id=eq.${tg.id}&select=salon_id,version&order=salon_id`)).data
+    ).toEqual([
+      { salon_id: 1, version: POLICY_VERSION },
+      { salon_id: id, version: "it-purge" },
+    ]);
+    await dropUser(elsewhere.uid);
     expect(await lastAction(id)).toMatchObject({
       action: "purge",
       slug,

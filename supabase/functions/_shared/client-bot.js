@@ -269,7 +269,8 @@ export function inviteOffer(invite, code) {
 
 /**
  * Итог приглашения. result — ответ bot_answer_client_invite ('linked',
- * 'pending', 'already', 'declined', 'other_salon', 'invalid').
+ * 'pending', 'already', 'declined', 'invalid'). Аккаунт в другом салоне
+ * приглашению не мешает: в этом салоне у человека будет свой.
  */
 export function inviteResult(result, { appUrl = "" } = {}) {
   const app = appButton(appUrl, "Мои записи");
@@ -282,11 +283,6 @@ export function inviteResult(result, { appUrl = "" } = {}) {
   }
   if (result === "declined") {
     return { text: "Хорошо, приглашение отклонено. Если это ошибка — напишите мастеру." };
-  }
-  if (result === "other_salon") {
-    return {
-      text: "Этот аккаунт Telegram уже записан к другому мастеру — принять приглашение не получится. Напишите мастеру.",
-    };
   }
   return {
     text: "Приглашение недействительно: его уже использовали, отклонили или мастер отправила новое. Попросите мастера прислать ещё раз.",
@@ -345,7 +341,8 @@ export function masterClaimUpdate(update) {
 
 /**
  * Ответ на ссылку мастера. result — ответ bot_claim_master ('claimed',
- * 'already', 'other_salon', 'invalid') или null — база не ответила.
+ * 'already', 'invalid') или null — база не ответила. Аккаунт клиента в
+ * другом салоне не мешает: роль ставится только в этом.
  * cabinetUrl — кнопка «Открыть кабинет» (web_app), если есть.
  */
 export function masterClaimReplies(intent, result, { cabinetUrl = "" } = {}) {
@@ -362,10 +359,6 @@ export function masterClaimReplies(intent, result, { cabinetUrl = "" } = {}) {
           : "Откройте кабинет по ссылке, которую прислал владелец приложения: там расписание, заявки, услуги и цены.",
       ].join("\n")
     );
-  } else if (result === "other_salon") {
-    message = {
-      text: "Этот аккаунт Telegram уже используется у другого мастера — стать мастером здесь с него не получится. Напишите владельцу приложения.",
-    };
   } else if (result === "invalid") {
     message = {
       text: "Ссылка недействительна: её уже использовали, срок истёк или владелец выдал новую. Попросите новую ссылку.",

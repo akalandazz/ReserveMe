@@ -234,8 +234,10 @@ test("inviteAnswerReplies: ответ базы заменяет приглаше
     linked: "Ваши записи — в приложении",
     pending: "Откройте приложение",
     declined: "приглашение отклонено",
-    other_salon: "уже записан к другому мастеру",
     invalid: "Приглашение недействительно",
+    // Такого ответа база больше не даёт (аккаунт — на салон); старый код
+    // не должен уводить в текст «у другого мастера».
+    other_salon: "Приглашение недействительно",
   };
   for (const [result, text] of Object.entries(texts)) {
     const [ack, edit] = inviteAnswerReplies(intent, result, { appUrl: APP });

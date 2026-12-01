@@ -226,9 +226,6 @@ const SIGN_IN_ERRORS = {
   invalid_init_data: "Telegram не подтвердил вход. Откройте приложение заново из Telegram.",
   not_configured: NOT_SET_UP,
   not_deployed: NOT_SET_UP,
-  // Один аккаунт — один салон (api/auth, 403 other_salon).
-  other_salon:
-    "Ваш Telegram уже записан к другому мастеру. Записаться сюда с этого аккаунта нельзя.",
   // Салон отключён в консоли владельцев (api/auth, 403 salon_disabled).
   salon_disabled: "Запись через это приложение сейчас недоступна. Напишите мастеру напрямую.",
 };

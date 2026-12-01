@@ -114,7 +114,10 @@ Deno.serve(async (req) => {
     const part = await deliverReminders(salonRows, {
       send: (body: unknown) => send(salon.token, body),
       release,
-      markUnreachable: (tgId: number) => rpc("mark_bot_unreachable", { p_telegram_id: tgId }),
+      // 403 ответил бот ЭТОГО салона — недоступен он только здесь; бот
+      // другого салона, где у человека тоже аккаунт, пишет ему дальше.
+      markUnreachable: (tgId: number) =>
+        rpc("mark_bot_unreachable", { p_salon: salonId, p_telegram_id: tgId }),
       now: new Date(),
       appUrl: await appUrlFor(salon.slug),
     });

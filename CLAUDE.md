@@ -165,7 +165,9 @@ Consequences that constrain every change here:
   (`for update skip locked`), so overlapping runs never double-send, and then sends
   `sendMessage` from the **client bot** to `profiles.telegram_id`. Telegram's answer
   decides the rest ([_shared/reminders.js](supabase/functions/_shared/reminders.js), unit-tested):
-  403 → `mark_bot_unreachable`, 429/5xx/network → `release_reminder`, other 4xx → dropped.
+  403 → `mark_bot_unreachable(salon, telegram id)` (that salon's account only — another
+  salon's bot may still reach the person), 429/5xx/network → `release_reminder`, other
+  4xx → dropped.
   Moving a booking (any path) clears `reminded_at` via the `bookings_reset_reminder`
   trigger. A bot may only write to someone who allowed it: the client's «Напоминать о
   записи» switch in «Мои записи» calls `requestWriteAccess()` (6.9+) before
@@ -267,11 +269,19 @@ as "not found" (`delete_client` → zeros), client RPCs → 403.
   itself); `salonSlug()` (`src/supabase.js`) sends it to `/api/auth`,
   which validates `initData` **only** against that salon's tokens — the slug is a hint,
   a wrong one is just a failed HMAC (401). No slug → salon 1 (`slug = 'main'`).
-- **One account, one salon.** `/api/auth` writes `profiles.salon_id` on first
-  login; an account of another salon gets **403 `other_salon`** («уже записан к другому
-  мастеру») and nothing is written. Never let the client or the cabinet write
-  `salon_id`: it comes from the column default `current_salon_id()`, the policies'
-  `with check` verify it, and `guard_client_booking()` overwrites it for client requests.
+- **One account per Telegram id per salon.** Every account (`auth.users` + `profiles`)
+  belongs to exactly one salon — the one whose bot signed the `initData`.
+  A person in two salons (a master in hers and a client of another master, or a client
+  of two masters) has **two accounts**, unique on `(salon_id, telegram_id)`
+  (`profiles_salon_telegram_uq`): each with its own `auth.uid()`, role, consent,
+  bookings and `bot_unreachable_at`. Nothing is shared but the Telegram id. That's
+  why RLS and `current_salon_id()` never deal with "which salon now". Master in A
+  is `'user'` in B by construction. Code that looks a person up by `telegram_id`
+  must also filter by `salon_id`, or `maybeSingle()` breaks on the second account.
+  `/api/auth` writes `profiles.salon_id` on first login to that salon. Never let the
+  client or the cabinet write `salon_id`: it comes from the column default
+  `current_salon_id()`, the policies' `with check` verify it, and
+  `guard_client_booking()` overwrites it for client requests.
 - **Cross-row references are composite FKs with `salon_id`**: booking → service,
   client, account (`profiles(salon_id, id)`); client → account; comment → client. That's
   what stops a master from writing another salon's `user_id` into her booking (it would
@@ -369,7 +379,8 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
     `not_disabled`), the slug typed again (400 `slug_mismatch`), never salon 1 (403
     `protected` — `schema.sql` would reseed it). Deletes every row of the salon in every
     salon table, `client_invites`, the `auth.users` of its profiles (profiles cascade)
-    and the salon; `consents` stay (keyed by Telegram id, like `delete_client`).
+    and the salon; `consents` stay (keyed by Telegram id + salon, no FK, like
+    `delete_client`). The same person's accounts in other salons are untouched.
   - `set_bots { salonId, client, cabinet? }` → `getMe` for each token (400
     `bad_token` + `field`, 502 `telegram_unreachable`) → `owner_set_salon_bots()`
     (Vault; keeps the webhook secret when the client bot is unchanged; also writes
@@ -446,11 +457,12 @@ of the database shape in the repo (salon content itself lives only in the databa
 - The anon key ships **inside the bundle** — that is expected. The security boundary is
   RLS.
 - **Accounts and roles — Telegram is the identity provider.** One account per
-  **Telegram user id** (`profiles.telegram_id`, unique) — never per device, session or
-  username. The `/api/auth` route
+  **Telegram user id per salon** (`profiles (salon_id, telegram_id)`, unique — see
+  «Salons») — never per device, session or username. The `/api/auth` route
   ([supabase/functions/api/auth.ts](supabase/functions/api/auth.ts))
   takes **only** `initData` from the request body, validates it, finds the profile by
-  `telegram_id` or creates an `auth.users` row (synthetic e-mail `tg<id>@…`, **no
+  `salon_id` + `telegram_id` or creates an `auth.users` row (synthetic e-mail
+  `tg<id>.s<salon id>@…`; accounts from before multi-salon keep `tg<id>@…`; **no
   password**, `app_metadata.telegram_id`) plus a `profiles` row with the default role
   `'user'`, refreshes name/username, and mints an ordinary Supabase session (admin
   `generateLink` magic link + server-side `verifyOtp` — no hand-made JWTs). It never
@@ -458,13 +470,19 @@ of the database shape in the repo (salon content itself lives only in the databa
   and signs in again from fresh `initData` on every launch; logout is
   `signOut({ scope: "local" })` — this device's refresh token only.
   - **Consent to personal-data processing (152-ФЗ) comes before the account.**
-    Without a `public.consents` row (`telegram_id`, `version`) for the current
+    Without a `public.consents` row (`telegram_id`, `salon_id`, `version`) for this
+    salon and the current
     `POLICY_VERSION` ([supabase/functions/_shared/consent.js](supabase/functions/_shared/consent.js)),
     `/api/auth` returns **403 `consent_required`** and writes nothing; the app
     shows the consent screen (session status `"consent"`, `AuthScreen` / cabinet
     `SignIn`) and `acceptConsent()` signs in again with `{ initData, consent }`.
-    Applies to the master too. `consents` is service-role only and keyed by
-    Telegram id so it outlives `delete_client`. All legal text and the operator's
+    Applies to the master too. **Consent is per salon**: the operator is the salon's
+    master, so agreeing with master A permits nothing for master B — the first sign-in
+    to each salon shows the consent screen. `consents` is service-role only, keyed by
+    Telegram id + salon (unique `nulls not distinct`; `salon_id` null = rows from
+    before per-salon consent whose account is gone), no FK, so it outlives
+    `delete_client` and `owner_purge_salon`. ⚠️ The operator in `src/legal.js` is still
+    one for the whole deployment, not per salon — open 152-ФЗ follow-up. All legal text and the operator's
     details live in [src/legal.js](src/legal.js) (shared, no React; **placeholders
     until the master's details arrive**) — rendered by the consent screens,
     «Об исполнителе» in «Важная информация», the `privacy` screen and the
@@ -488,9 +506,9 @@ of the database shape in the repo (salon content itself lives only in the databa
     `update profiles set role = 'master' where telegram_id = <id> and salon_id = <salon>`
     in the SQL editor (snippet above `is_master()` in `schema.sql`, or `npm run
     add-master`, which checks the same). **Always** with `salon_id`, salon 1 included:
-    an account that already sits in another salon (she once booked with another master)
-    would otherwise become master of *that* salon, with all its clients. No Telegram id
-    is in the code.
+    she may also have a client account in another salon (she books with another
+    master), and without it that account would become master of *that* salon, with
+    all its clients. No Telegram id is in the code.
   - Bookings belong to the account (`bookings.user_id`), not the device: signing out
     clears the client's in-memory store (`resetMyBookings()`), and the same Telegram
     account on another device shows the same «Мои записи».
@@ -607,7 +625,9 @@ of the database shape in the repo (salon content itself lives only in the databa
      `attach_client_account`), `pending` (no account yet — stored as
      `client_invites.telegram_id`; the card becomes theirs on the first sign-in, after
      the consent screen, via the `profiles_claim_invites` trigger), `declined`,
-     `other_salon`, `invalid`. Card statuses (`invite_status`): `pending` «ждёт
+     `invalid`. The account is looked up **in the bot's salon only**: an account of the
+     same person in another salon doesn't count (→ `pending`, a new account here).
+     Card statuses (`invite_status`): `pending` «ждёт
      подтверждения клиента», `accepted` «принял — ждём входа», `declined`, `expired`.
      Bookings stay normal `ok` bookings throughout. Codes: single-use, per salon,
      30 days; a master's account can't accept one.

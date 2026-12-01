@@ -179,7 +179,8 @@ test.describe("ссылка для мастера в боте клиента", (
       web_app: { url: "https://app.example/admin.html?salon=anna" },
     });
     expect(masterClaimReplies(intent, "already")[0].body.reply_markup).toBeUndefined();
-    expect(masterClaimReplies(intent, "other_salon")[0].body.text).toContain("другого мастера");
+    // other_salon база больше не отвечает (аккаунт — на салон): общий текст сбоя.
+    expect(masterClaimReplies(intent, "other_salon")[0].body.text).not.toContain("другого мастера");
     expect(masterClaimReplies(intent, "invalid")[0].body.text).toContain("недействительна");
     expect(masterClaimReplies(intent, null)[0].body.text).toContain("ещё раз");
   });

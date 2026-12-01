@@ -51,7 +51,9 @@ async function sendByBot(code: string) {
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     await res.body?.cancel();
-    if (res.status === 403) await admin.rpc("mark_bot_unreachable", { p_telegram_id: to.telegram_id });
+    if (res.status === 403) {
+      await admin.rpc("mark_bot_unreachable", { p_salon: to.salon_id, p_telegram_id: to.telegram_id });
+    }
     else if (!res.ok) console.error(`invite: sendMessage: ${res.status}`);
     return res.ok;
   } catch {
