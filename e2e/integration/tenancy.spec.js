@@ -44,8 +44,10 @@ let b1, b2; // заявки C1 и C2 — на одно и то же время
 const [DAY, DAY_X] = workdays();
 
 async function makeMaster(user, opts) {
-  await signIn(user, opts);
-  await admin(`/rest/v1/profiles?telegram_id=eq.${user.id}`, {
+  const { uid } = await signIn(user, opts);
+  // По id, а не по telegram_id: у того же человека могут быть аккаунты и
+  // в других салонах — мастером он становится только в этом.
+  await admin(`/rest/v1/profiles?id=eq.${uid}`, {
     method: "PATCH",
     body: { role: "master" },
   });
@@ -116,11 +118,74 @@ test.describe("вход: салон выбирает бот", () => {
     expect(await salonOf(M2)).toBe(BETA.id);
   });
 
-  test("клиент салона 1 у бота beta — 403 other_salon, ничего не пишется", async () => {
-    const before = (await admin(`/rest/v1/profiles?id=eq.${C1.uid}&select=*`)).data[0];
-    const res = await login(signInitData(C1.tg, { token: BETA_CLIENT_BOT }), { salon: BETA.slug });
-    expect(res).toEqual({ status: 403, data: { error: "other_salon" } });
-    expect((await admin(`/rest/v1/profiles?id=eq.${C1.uid}&select=*`)).data[0]).toEqual(before);
+  test("мастер салона 1 у бота beta — второй аккаунт, там он клиент", async () => {
+    const before = (await admin(`/rest/v1/profiles?id=eq.${M1.uid}&select=*`)).data[0];
+    const asClient = await signIn(M1.tg, { token: BETA_CLIENT_BOT, salon: BETA.slug });
+
+    // Свой аккаунт в beta, с ролью по умолчанию; аккаунт салона 1 не тронут.
+    expect(asClient.uid).not.toBe(M1.uid);
+    expect((await admin(`/rest/v1/profiles?id=eq.${asClient.uid}&select=salon_id,role,telegram_id`)).data).toEqual([
+      { salon_id: BETA.id, role: "user", telegram_id: M1.tg.id },
+    ]);
+    const after = (await admin(`/rest/v1/profiles?id=eq.${M1.uid}&select=*`)).data[0];
+    expect({ ...after, last_login_at: null }).toEqual({ ...before, last_login_at: null });
+    expect(after.role).toBe("master");
+
+    // Повторный вход в beta — тот же аккаунт.
+    expect((await signIn(M1.tg, { token: BETA_CLIENT_BOT, salon: BETA.slug })).uid).toBe(asClient.uid);
+
+    // В beta — клиент: мастерские функции закрыты, чужих записей не видно.
+    expect((await rpc("free_slots", { p_day: DAY, p_service_ids: ["manicure"] }, asClient.token)).status).toBe(403);
+    expect(await bookingIds(asClient.token)).toEqual([]);
+
+    // Его заявка в beta — у мастера beta и в его «Мои записи» там, но не в салоне 1.
+    // DAY_X — не DAY: свободные окна беты на DAY проверяет «free_slots — по своему салону».
+    const mine = asRow(await insertBooking(asClient.token, { day: DAY_X, start_min: 660 }));
+    expect(mine.salon_id).toBe(BETA.id);
+    expect(await bookingIds(asClient.token)).toEqual([mine.id]);
+    expect(await bookingIds(M2.token)).toContain(mine.id);
+    expect(await bookingIds(M1.token)).not.toContain(mine.id);
+    // Карточка клиента — в бете, у мастера беты; мастер салона 1 её не видит.
+    const card = await api(`/rest/v1/clients?user_id=eq.${asClient.uid}&select=id`, { token: M2.token });
+    expect(card.data).toHaveLength(1);
+    const stats1 = await api(`/rest/v1/client_stats?select=id`, { token: M1.token });
+    expect(stats1.data.map((r) => r.id)).not.toContain(card.data[0].id);
+
+    // А в салоне 1 он по-прежнему мастер.
+    expect((await rpc("free_slots", { p_day: DAY, p_service_ids: ["manicure"] }, M1.token)).status).toBe(200);
+  });
+
+  test("согласие — своё в каждом салоне", async () => {
+    const tg = tgUser("TwoSalons");
+    const one = await signIn(tg);
+    const consents = async () =>
+      (await admin(`/rest/v1/consents?telegram_id=eq.${tg.id}&select=salon_id&order=salon_id`)).data;
+    expect(await consents()).toEqual([{ salon_id: 1 }]);
+
+    // Согласие мастеру салона 1 в beta не пускает: экран согласия, ничего не пишется.
+    const init = signInitData(tg, { token: BETA_CLIENT_BOT });
+    const without = await login(init, { salon: BETA.slug, consent: undefined });
+    expect(without.status).toBe(403);
+    expect(without.data.error).toBe("consent_required");
+    expect((await admin(`/rest/v1/profiles?telegram_id=eq.${tg.id}&select=salon_id`)).data).toEqual([
+      { salon_id: 1 },
+    ]);
+
+    const two = await signIn(tg, { token: BETA_CLIENT_BOT, salon: BETA.slug });
+    expect(two.uid).not.toBe(one.uid);
+    expect(await consents()).toEqual([{ salon_id: 1 }, { salon_id: BETA.id }]);
+  });
+
+  test("бот салона недоступен — отметка только в этом салоне", async () => {
+    const tg = tgUser("Unreachable");
+    const one = await signIn(tg);
+    const two = await signIn(tg, { token: BETA_CLIENT_BOT, salon: BETA.slug });
+    const res = await rpc("mark_bot_unreachable", { p_salon: BETA.id, p_telegram_id: tg.id }, IT.service);
+    expect(res.status).toBe(204);
+    const marked = async (uid) =>
+      (await admin(`/rest/v1/profiles?id=eq.${uid}&select=bot_unreachable_at`)).data[0].bot_unreachable_at !== null;
+    expect(await marked(two.uid)).toBe(true);
+    expect(await marked(one.uid)).toBe(false);
   });
 
   test("initData бота салона 1 с чужим slug — 401 (slug — не пропуск)", async () => {
@@ -523,7 +588,7 @@ test.describe("контент и комментарии чужого салон�
 });
 
 test.describe("приглашения и привязка клиента к аккаунту", () => {
-  test("аккаунт другого салона не привязывается и приглашение не принимает", async () => {
+  test("аккаунт другого салона не привязывается; приглашение — в аккаунт этого салона", async () => {
     // Мастер салона 1 заводит клиента с юзернеймом клиента беты — привязки
     // нет: аккаунты ищутся только в своём салоне.
     const created = await rpc(
@@ -548,8 +613,9 @@ test.describe("приглашения и привязка клиента к ак
       .data[0];
     expect(card).toMatchObject({ in_app: false, app_match: false });
 
-    // Код салона 1: бот беты его не знает, а клиент беты, нажавший
-    // «Принять» в боте салона 1, — уже у другого мастера.
+    // Код салона 1: бот беты его не знает. Клиент беты, нажавший «Принять»
+    // в боте салона 1, аккаунта в салоне 1 ещё не имеет — 'pending', а его
+    // аккаунт беты к карточке салона 1 не привязывается.
     const code = (await rpc("create_client_invite", { p_client_id: booking.client_id }, M1.token)).data;
     const answer = (salon, accept) =>
       rpc(
@@ -564,17 +630,27 @@ test.describe("приглашения и привязка клиента к ак
     );
     expect(view.data).toEqual([{ status: "invalid", master_name: null, client_name: null, bookings: null }]);
     expect((await answer(BETA.id, true)).data).toBe("invalid");
-    expect((await answer(1, true)).data).toBe("other_salon");
-    expect((await bookingAsAdmin(created.data)).user_id).toBeNull();
-    const stats = await api(`/rest/v1/client_stats?id=eq.${booking.client_id}&select=invite_status`, {
-      token: M1.token,
-    });
-    expect(stats.data).toEqual([{ invite_status: "pending" }]);
-
     // Мастер беты не видит приглашений салона 1 и не приглашает его клиентов.
     expect((await api("/rest/v1/client_invites?select=code", { token: M2.token })).data).toEqual([]);
     const res = await rpc("create_client_invite", { p_client_id: booking.client_id }, M2.token);
     expect(res.data?.message).toBe("Клиент не найден — обновите страницу");
+
+    expect((await answer(1, true)).data).toBe("pending");
+    expect((await bookingAsAdmin(created.data)).user_id).toBeNull();
+    const stats = await api(`/rest/v1/client_stats?id=eq.${booking.client_id}&select=invite_status`, {
+      token: M1.token,
+    });
+    expect(stats.data).toEqual([{ invite_status: "accepted" }]);
+
+    // Первый вход в салон 1 — свой аккаунт там, и карточка (с записью) — его.
+    const inOne = await signIn(C2.tg);
+    expect(inOne.uid).not.toBe(C2.uid);
+    expect((await bookingAsAdmin(created.data)).user_id).toBe(inOne.uid);
+    expect(await bookingIds(inOne.token)).toEqual([created.data]);
+    // В бете — по-прежнему свои записи беты, записи салона 1 там нет.
+    const inBeta = await bookingIds(C2.token);
+    expect(inBeta).toContain(b2.id);
+    expect(inBeta).not.toContain(created.data);
   });
 });
 

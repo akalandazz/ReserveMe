@@ -182,9 +182,13 @@ create table if not exists public.client_comments (
 );
 
 -- ─── Аккаунты и роли ─────────────────────────────────────────────
---  Один аккаунт на Telegram user id — не на устройство, не на сессию и
---  не на юзернейм: telegram_id уникален, и вход с телефона и с десктопа
---  попадает в одну и ту же строку (и один auth.users.id).
+--  Один аккаунт на Telegram user id В САЛОНЕ — не на устройство, не на
+--  сессию и не на юзернейм: (salon_id, telegram_id) уникальны, и вход с
+--  телефона и с десктопа попадает в одну и ту же строку (и один
+--  auth.users.id). Один человек в двух салонах (мастер у себя и клиент у
+--  другого мастера) — два аккаунта, по одному на салон: салон выбирает
+--  бот, через который открыт мини-апп. Роль — у строки, поэтому 'master'
+--  в одном салоне ничего не даёт в другом.
 --  Роль: 'user' — любой клиент, 'master' — только мастер (выдаётся
 --  руками, см. is_master()).
 --
@@ -232,7 +236,9 @@ begin
   alter table public.profiles alter column telegram_id set not null;
 end
 $$;
-create unique index if not exists profiles_telegram_id_uq on public.profiles (telegram_id);
+-- Уникальность (salon_id, telegram_id) — profiles_salon_telegram_uq в
+-- блоке «Салоны» ниже (колонка salon_id появляется там). Прежний
+-- profiles_telegram_id_uq (один аккаунт на всю базу) там же удаляется.
 
 create index if not exists client_comments_client_idx
   on public.client_comments (client_id, created_at desc);
@@ -416,8 +422,11 @@ create table if not exists public.blocked_slots (
 --
 --  Салон аккаунта — profiles.salon_id. Пишет его только api/auth,
 --  при первом входе: салон определяет бот, чей токен подошёл к подписи
---  initData (секрет SALON_BOTS). Один аккаунт — один салон: клиент мастера A,
---  открывший бота мастера B, получает 403 other_salon.
+--  initData. У каждого аккаунта ровно один салон; человек, который ходит в
+--  два салона (клиент мастера A, открывший бота мастера B, или мастер A,
+--  записавшаяся к мастеру B), получает в B второй аккаунт — со своей
+--  ролью, своим согласием и своими записями. Между аккаунтами ничего не
+--  общего, кроме telegram_id.
 --
 --  Ссылки между строками — составные внешние ключи с salon_id (запись →
 --  услуга, клиент, аккаунт; клиент → аккаунт; комментарий → клиент): строку,
@@ -571,6 +580,13 @@ begin
 end
 $$;
 
+-- Аккаунт — один на Telegram id в салоне, а не на всю базу: мастер одного
+-- салона может быть клиентом другого. Новый индекс — до удаления старого,
+-- чтобы между ними не было окна без уникальности.
+create unique index if not exists profiles_salon_telegram_uq
+  on public.profiles (salon_id, telegram_id);
+drop index if exists public.profiles_telegram_id_uq;
+
 -- settings: была одна строка id = 1, теперь одна на салон.
 do $$
 begin
@@ -671,7 +687,8 @@ $$;
 
 -- Пустая строка не участвует в уникальности — иначе все клиенты без
 -- юзернейма схлопнулись бы в одну запись. clients.user_id остаётся
--- уникальным на всю базу: один аккаунт — один салон.
+-- уникальным на всю базу: у аккаунта один салон (второй салон того же
+-- человека — другой аккаунт, другой user_id).
 drop index if exists public.clients_username_uq;
 create unique index if not exists clients_salon_username_uq
   on public.clients (salon_id, telegram_username)
@@ -1242,10 +1259,10 @@ grant execute on function public.is_telegram_user() to anon, authenticated;
 --     where telegram_id = <Telegram user id мастера>
 --       and salon_id = <id салона мастера>;
 --  и открывает кабинет заново. Свой id мастер узнаёт у @userinfobot.
---  salon_id — всегда, и для салона 1 тоже: если её аккаунт уже в чужом
---  салоне (когда-то записывалась к другому мастеру клиенткой), запрос без
---  него сделал бы её мастером ТОГО салона — со всеми его клиентами. С ним
---  он не обновит ни строки (один аккаунт — один салон, см. «Салоны»).
+--  salon_id — всегда, и для салона 1 тоже: если у неё есть аккаунт и в
+--  чужом салоне (записывается к другому мастеру клиенткой), запрос без
+--  него сделал бы её мастером и ТОГО салона — со всеми его клиентами
+--  (у человека аккаунт в каждом салоне, где он входил, см. «Салоны»).
 --  Никакой запрос из приложения роль не меняет: у authenticated нет
 --  политик записи в profiles, а функция входа роль не пишет.
 --
@@ -1293,12 +1310,42 @@ revoke insert, update, delete, truncate on public.profiles from anon, authentica
 --  аккаунта и клиента (delete_client), иначе после отзыва согласия нечем
 --  подтвердить, что до отзыва обработка была законной. Ни читать, ни
 --  писать её не может никто, кроме service role.
+--  Согласие — на салон (salon_id): оператор ПДн — мастер салона, и
+--  согласие, данное одному мастеру, не разрешает обработку другому. Вход в
+--  новый салон снова показывает экран согласия. Без FK на salons: строка
+--  переживает и удаление салона (owner_purge_salon). salon_id null — строки
+--  до согласий по салонам, чей аккаунт уже удалён: салон неизвестен, они
+--  остаются как доказательство и ни к какому салону не подходят.
 create table if not exists public.consents (
   telegram_id bigint      not null,
+  salon_id    smallint,
   version     text        not null,
   accepted_at timestamptz not null default now(),
-  primary key (telegram_id, version)
+  constraint consents_tg_salon_version_uq unique nulls not distinct (telegram_id, salon_id, version)
 );
+
+-- Базы с согласиями «на всю базу» (primary key (telegram_id, version)):
+-- салон — тот, где у этого Telegram id аккаунт (до согласий по салонам
+-- аккаунт был ровно один). Один раз — пока жив старый ключ: позже у
+-- человека может быть несколько салонов, и угадывать было бы нечем.
+alter table public.consents add column if not exists salon_id smallint;
+do $$
+begin
+  if exists (select 1 from pg_constraint
+              where conrelid = 'public.consents'::regclass and conname = 'consents_pkey') then
+    update public.consents c set salon_id = p.salon_id
+      from public.profiles p
+     where p.telegram_id = c.telegram_id and c.salon_id is null;
+    alter table public.consents drop constraint consents_pkey;
+  end if;
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'public.consents'::regclass
+                    and conname = 'consents_tg_salon_version_uq') then
+    alter table public.consents
+      add constraint consents_tg_salon_version_uq unique nulls not distinct (telegram_id, salon_id, version);
+  end if;
+end
+$$;
 
 alter table public.consents enable row level security;
 revoke all on public.consents from anon, authenticated;
@@ -1669,6 +1716,23 @@ $$;
 -- ─── mark_bot_unreachable(): Telegram ответил 403 ──────────────────
 --  Бот заблокирован или ему не разрешали писать. Без отметки каждый
 --  запуск снова получал бы 403 на каждую запись этого клиента.
+--  Только в салоне p_salon: 403 ответил бот ЭТОГО салона, а бот другого
+--  салона, где у того же человека тоже аккаунт, может писать ему дальше.
+create or replace function public.mark_bot_unreachable(p_salon smallint, p_telegram_id bigint)
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  update public.profiles set bot_unreachable_at = now()
+   where salon_id = p_salon and telegram_id = p_telegram_id and bot_unreachable_at is null
+$$;
+
+-- Прежняя форма без салона — только пока задеплоены api/send-reminders,
+-- которые её зовут; удалить следующим прогоном после их деплоя
+-- (.claude/plans/multi-salon-account.plan.md, Task 6). Помечает все
+-- аккаунты человека — как и раньше, когда аккаунт был один.
 create or replace function public.mark_bot_unreachable(p_telegram_id bigint)
 returns void
 language sql
@@ -1682,9 +1746,11 @@ $$;
 
 revoke all on function public.claim_due_reminders(integer)  from public, anon, authenticated;
 revoke all on function public.release_reminder(bigint)      from public, anon, authenticated;
+revoke all on function public.mark_bot_unreachable(smallint, bigint) from public, anon, authenticated;
 revoke all on function public.mark_bot_unreachable(bigint)  from public, anon, authenticated;
 grant execute on function public.claim_due_reminders(integer)  to service_role;
 grant execute on function public.release_reminder(bigint)      to service_role;
+grant execute on function public.mark_bot_unreachable(smallint, bigint) to service_role;
 grant execute on function public.mark_bot_unreachable(bigint)  to service_role;
 
 -- ─── set_reminders(): клиент включает и выключает напоминания ─────
@@ -2653,9 +2719,10 @@ $$;
 --                   первом входе в приложение (profiles_claim_invites);
 --   'already'     — этот же Telegram уже принял (повторное нажатие);
 --   'declined'    — отклонил, код больше не работает;
---   'other_salon' — аккаунт Telegram уже у другого мастера (один аккаунт —
---                   один салон), ничего не изменилось;
 --   'invalid'     — как у bot_client_invite, ничего не изменилось.
+--  Аккаунт ищется только в салоне p_salon: аккаунт того же человека в
+--  другом салоне (там он, например, мастер) сюда не относится — в этом
+--  салоне ему заводится свой при первом входе ('pending').
 create or replace function public.bot_answer_client_invite(
   p_salon smallint, p_code text, p_telegram_id bigint, p_accept boolean
 )
@@ -2695,11 +2762,9 @@ begin
     return 'declined';
   end if;
 
-  select * into prof from public.profiles p where p.telegram_id = p_telegram_id;
-  if prof.id is not null and prof.salon_id <> p_salon then
-    return 'other_salon';
-  end if;
-  -- Аккаунт мастера клиентом не становится.
+  select * into prof from public.profiles p
+   where p.salon_id = p_salon and p.telegram_id = p_telegram_id;
+  -- Аккаунт мастера этого салона клиентом не становится.
   if prof.id is not null and prof.role <> 'user' then
     return 'invalid';
   end if;
@@ -3602,11 +3667,11 @@ $$;
 -- bot_claim_master(): мастер открыла ссылку. Ответ:
 --   'claimed'     — Telegram id записан, роль — сразу или при первом входе;
 --   'already'     — этот же Telegram уже открывал эту ссылку;
---   'other_salon' — аккаунт уже в другом салоне (один аккаунт — один
---                   салон), ничего не изменилось;
 --   'invalid'     — кода нет, он чужого салона, просрочен, заменён или
 --                   уже использован другим.
 --  Салон — тот, чей бот получил апдейт (вебхук проверен его секретом).
+--  Аккаунт того же человека в другом салоне (там он клиент) не мешает:
+--  роль ставится только на его аккаунт в p_salon.
 create or replace function public.bot_claim_master(p_salon smallint, p_code text, p_telegram_id bigint)
 returns text
 language plpgsql
@@ -3616,7 +3681,6 @@ set search_path = ''
 as $$
 declare
   c    public.master_claims;
-  prof public.profiles;
 begin
   if p_telegram_id is null or p_telegram_id <= 0 then
     return 'invalid';
@@ -3633,11 +3697,6 @@ begin
   if c.expires_at < now() then
     return 'invalid';
   end if;
-  select * into prof from public.profiles p where p.telegram_id = p_telegram_id;
-  if prof.id is not null and prof.salon_id <> p_salon then
-    return 'other_salon';
-  end if;
-
   update public.master_claims m set claimed_at = now(), telegram_id = p_telegram_id
    where m.code = c.code;
   -- Как owner_set_master: id — в салон, уже вошедший — роль сразу.

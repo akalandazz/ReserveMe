@@ -48,12 +48,22 @@ test("кэш контента — свой у каждого салона", asyn
   expect(keys).not.toContain("vs_content_v1");
 });
 
-test("аккаунт другого салона — понятный отказ, без входа", async ({ page, backend }) => {
-  backend.otherSalon.add(CLIENT.telegramId);
+test("салон отключён — понятный отказ, без входа", async ({ page, backend }) => {
+  backend.authError = "salon_disabled";
   await withTelegram(page, CLIENT);
   await page.goto("/?salon=anna-nails");
-  await expect(page.getByRole("alert")).toContainText("уже записан к другому мастеру");
+  await expect(page.getByRole("alert")).toContainText("Запись через это приложение сейчас недоступна");
   await expect(page.getByRole("button", { name: "Записаться" })).toHaveCount(0);
+  expect(backend.sessions.size).toBe(0);
+});
+
+// other_salon сервер больше не отвечает (у человека аккаунт в каждом своём
+// салоне); старый или незнакомый код — общий текст, без входа.
+test("незнакомый отказ входа — общий текст, без входа", async ({ page, backend }) => {
+  backend.authError = "other_salon";
+  await withTelegram(page, CLIENT);
+  await page.goto("/?salon=anna-nails");
+  await expect(page.getByRole("alert")).toContainText("Не удалось войти. Попробуйте ещё раз.");
   expect(backend.sessions.size).toBe(0);
 });
 

@@ -232,12 +232,13 @@ test.describe("api/auth: отказы — 401", () => {
 });
 
 test.describe("вход в обход Telegram ничего не даёт", () => {
-  test("заранее заведённый аккаунт с адресом tg<id>@… не получает этот Telegram id", async () => {
+  test("заранее заведённый аккаунт с адресом tg<id>.s<салон>@… не получает этот Telegram id", async () => {
     const victim = tgUser("Victim");
-    // Аккаунт «под жертву» до её первого входа — без telegram_id в app_metadata.
+    // Аккаунт «под жертву» до её первого входа в салон 1 — с тем адресом,
+    // который заведёт api/auth, но без telegram_id в app_metadata.
     const squat = await admin("/auth/v1/admin/users", {
       method: "POST",
-      body: { email: `tg${victim.id}@telegram.local`, email_confirm: true },
+      body: { email: `tg${victim.id}.s1@telegram.local`, email_confirm: true },
     });
     expect(squat.status).toBe(200);
 

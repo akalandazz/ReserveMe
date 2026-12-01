@@ -18,9 +18,12 @@
 // токенами проверять подпись: берутся боты этого салона из секрета
 // SALON_BOTS, и initData чужого бота с ними не сойдётся (401). Без salon —
 // салон 1.
-// Салон нового аккаунта — тот, чей бот подписал initData; аккаунт другого
-// салона не входит — 403 other_salon (один аккаунт — один салон), и ничего
-// не пишется. Салон, отключённый в консоли владельцев, — 403 salon_disabled.
+// Аккаунт — один на Telegram id В САЛОНЕ: салон — тот, чей бот подписал
+// initData. Человек, который ходит в два салона (мастер у себя и клиент у
+// другого мастера), получает по аккаунту в каждом — со своей ролью,
+// согласием и записями. Согласие (152-ФЗ) — тоже на салон: оператор ПДн —
+// мастер, и вход в новый салон снова спрашивает его.
+// Салон, отключённый в консоли владельцев, — 403 salon_disabled.
 // Роль 'master' может поставить триггер profiles_grant_master (Telegram id,
 // который владелец указал для салона) — сам маршрут роль не пишет.
 //
@@ -61,8 +64,6 @@ type TgUser = {
 };
 
 class Failure extends Error {}
-/** Аккаунт уже принадлежит другому салону — 403 other_salon. */
-class OtherSalon extends Error {}
 const must = (what: string, error: { code?: string; message?: string } | null) => {
   if (error) throw new Failure(`${what}: ${error.code ?? error.message ?? "error"}`);
 };
@@ -99,21 +100,21 @@ async function verify(initData: string, tokens: string[]): Promise<{ user?: TgUs
 }
 
 /**
- * id аккаунта для Telegram user id. Единственный ключ — telegram_id
- * (уникальный): один и тот же человек с телефона и с десктопа попадает в
- * одну строку. Новому — auth-пользователь без пароля и profiles с ролью
- * по умолчанию ('user') в салоне salonId. Аккаунт другого салона —
- * OtherSalon, в том числе проигравший гонку первого входа в двух салонах.
+ * id аккаунта для Telegram user id в салоне salonId. Ключ — (salon_id,
+ * telegram_id), уникальный: один и тот же человек с телефона и с десктопа
+ * попадает в одну строку, а в другом салоне у него своя. Новому —
+ * auth-пользователь без пароля и profiles с ролью по умолчанию ('user').
+ * E-mail нового — tg<id>.s<салон>@…: у каждого салона свой auth-пользователь.
+ * Прежние аккаунты (tg<id>@…, когда салон был один) остаются как есть.
  */
 async function findOrCreateUser(tg: TgUser, salonId: number): Promise<string> {
-  const found = await admin.from("profiles").select("id, salon_id").eq("telegram_id", tg.id).maybeSingle();
+  const ofSalon = () =>
+    admin.from("profiles").select("id").eq("salon_id", salonId).eq("telegram_id", tg.id);
+  const found = await ofSalon().maybeSingle();
   must("profiles.select", found.error);
-  if (found.data) {
-    if (found.data.salon_id !== salonId) throw new OtherSalon();
-    return found.data.id;
-  }
+  if (found.data) return found.data.id;
 
-  const email = `tg${tg.id}@${EMAIL_DOMAIN}`;
+  const email = `tg${tg.id}.s${salonId}@${EMAIL_DOMAIN}`;
   const created = await admin.auth.admin.createUser({
     email,
     email_confirm: true,
@@ -144,30 +145,32 @@ async function findOrCreateUser(tg: TgUser, salonId: number): Promise<string> {
   const ins = await admin
     .from("profiles")
     .upsert({ id, telegram_id: tg.id, salon_id: salonId }, { onConflict: "id", ignoreDuplicates: true });
-  // 23505 по telegram_id — параллельный вход успел завести строку
-  // раньше; ниже читаем победителя.
+  // 23505 по (salon_id, telegram_id) — параллельный вход в этот же салон
+  // успел завести строку раньше; ниже читаем победителя.
   if (ins.error && ins.error.code !== "23505") must("profiles.insert", ins.error);
 
-  const winner = await admin.from("profiles").select("id, salon_id").eq("telegram_id", tg.id).single();
+  const winner = await ofSalon().single();
   must("profiles.reselect", winner.error);
   if (winner.data.id !== id && ours) {
     // Проиграли гонку — свой лишний auth-пользователь не оставляем.
     await admin.auth.admin.deleteUser(id);
   }
-  if (winner.data.salon_id !== salonId) throw new OtherSalon();
   return winner.data.id;
 }
 
 /**
  * Согласие на обработку ПДн (152-ФЗ): есть ли строка на текущую редакцию
- * политики. Без неё аккаунт не заводится и ничего не пишется — клиент
- * показывает экран согласия и повторяет вход с { consent }.
+ * политики В ЭТОМ САЛОНЕ — оператор данных мастер, и согласие, данное
+ * одному мастеру, другому ничего не разрешает. Без неё аккаунт не
+ * заводится и ничего не пишется — клиент показывает экран согласия и
+ * повторяет вход с { consent }.
  */
-async function hasConsent(telegramId: number): Promise<boolean> {
+async function hasConsent(telegramId: number, salonId: number): Promise<boolean> {
   const got = await admin
     .from("consents")
     .select("telegram_id")
     .eq("telegram_id", telegramId)
+    .eq("salon_id", salonId)
     .eq("version", POLICY_VERSION)
     .maybeSingle();
   must("consents.select", got.error);
@@ -175,12 +178,12 @@ async function hasConsent(telegramId: number): Promise<boolean> {
 }
 
 /** Повторное согласие на ту же редакцию — не ошибка, дата первого остаётся. */
-async function recordConsent(telegramId: number) {
+async function recordConsent(telegramId: number, salonId: number) {
   const ins = await admin
     .from("consents")
     .upsert(
-      { telegram_id: telegramId, version: POLICY_VERSION },
-      { onConflict: "telegram_id,version", ignoreDuplicates: true },
+      { telegram_id: telegramId, salon_id: salonId, version: POLICY_VERSION },
+      { onConflict: "telegram_id,salon_id,version", ignoreDuplicates: true },
     );
   must("consents.insert", ins.error);
 }
@@ -266,19 +269,12 @@ export async function handleAuth(req: Request): Promise<Response> {
   if (salon.disabled) return json(403, { error: "salon_disabled" });
 
   try {
-    // Чужой салон — до согласия: человек ничего не подписывал этому
-    // мастеру, и записывать о нём нечего.
-    const existing = await admin.from("profiles").select("salon_id").eq("telegram_id", user.id).maybeSingle();
-    must("profiles.select", existing.error);
-    if (existing.data && existing.data.salon_id !== salon.id) {
-      return json(403, { error: "other_salon" });
-    }
-
     // Согласие — до любой записи о человеке (152-ФЗ, ст. 9): без него ни
     // auth.users, ни profiles не заводятся, а прежний аккаунт не входит,
-    // пока не согласится с новой редакцией.
-    if (consent === POLICY_VERSION) await recordConsent(user.id);
-    else if (!(await hasConsent(user.id))) {
+    // пока не согласится с новой редакцией. Своё на каждый салон: согласие,
+    // данное мастеру A, не пускает к мастеру B.
+    if (consent === POLICY_VERSION) await recordConsent(user.id, salon.id);
+    else if (!(await hasConsent(user.id, salon.id))) {
       return json(403, { error: "consent_required", version: POLICY_VERSION });
     }
 
@@ -301,7 +297,6 @@ export async function handleAuth(req: Request): Promise<Response> {
     must("profiles.update", upd.error);
     return json(200, session);
   } catch (e) {
-    if (e instanceof OtherSalon) return json(403, { error: "other_salon" });
     console.error("auth:", e instanceof Failure ? e.message : "unexpected error");
     return json(500, { error: "server_error" });
   }
