@@ -8,6 +8,17 @@ export function appUrls(slug) {
 }
 
 /**
+ * Логин бота, которым открывается мини-апп: "client" — бот клиента,
+ * "cabinet" — бот кабинета, а без отдельного — тот же бот клиента.
+ * null, пока логин неизвестен (ботов нет или они ещё в SALON_BOTS).
+ */
+export function botFor(bots, which) {
+  const client = bots?.client ? bots.clientUsername || null : null;
+  if (which === "client") return client;
+  return bots?.cabinet ? bots.cabinetUsername || null : client;
+}
+
+/**
  * Всё ли подключено: бот клиента, вебхук, настройка в Telegram не сломана,
  * мастер вошла; салон не отключён.
  */

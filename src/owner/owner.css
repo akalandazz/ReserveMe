@@ -986,6 +986,11 @@ li.is-off .spark {
   user-select: all;
 }
 
+.url dd.url-actions {
+  margin-top: 8px;
+  user-select: none;
+}
+
 /* Формы. Поля ≥ 16px — иначе iOS увеличивает страницу при фокусе. */
 .form {
   padding: 4px 0;

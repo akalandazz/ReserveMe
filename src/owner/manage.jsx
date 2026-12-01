@@ -5,11 +5,11 @@
 // (api.js); ответ { ok, code, field }. Токены ботов уходят только в теле
 // set_bots и после сохранения из полей стираются; сервер их не возвращает.
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { actionErrorText } from "./api.js";
 import { dayLabel, num } from "./format.js";
-import { appUrls } from "./salon.js";
-import { shareLink } from "./tg.js";
+import { appUrls, botFor } from "./salon.js";
+import { openChat, shareLink } from "./tg.js";
 
 // Как SLUG в supabase/functions/_shared/salon-bots.js (сервер проверит ещё раз).
 const SLUG = /^[a-z0-9][a-z0-9-]{1,31}$/;
@@ -170,17 +170,56 @@ export function Setup({ salon: s, onAction }) {
 
       <h2 className="section-head">Адреса мини-аппов</h2>
       <dl className="group urls">
-        <div className="url">
-          <dt>Мини-апп клиента</dt>
-          <dd className="code">{urls.client}</dd>
-        </div>
-        <div className="url">
-          <dt>Кабинет</dt>
-          <dd className="code">{urls.cabinet}</dd>
-        </div>
+        <AppUrl title="Мини-апп клиента" url={urls.client} bot={botFor(b, "client")} what="мини-аппа клиента" />
+        <AppUrl title="Кабинет" url={urls.cabinet} bot={botFor(b, "cabinet")} what="кабинета" />
       </dl>
-      <p className="footnote">Кнопки меню ботов консоль настраивает на эти адреса сама.</p>
+      <p className="footnote">
+        Кнопки меню ботов консоль настраивает на эти адреса сама. Клиенты и мастер открывают мини-апп через бота —
+        просто по адресу в браузере он не откроется.
+      </p>
     </>
+  );
+}
+
+function AppUrl({ title, url, bot, what }) {
+  return (
+    <div className="url">
+      <dt>{title}</dt>
+      <dd className="code">{url}</dd>
+      <dd className="confirm-actions url-actions">
+        <CopyButton text={url} label={`Скопировать адрес ${what}`} />
+        {bot && (
+          <button type="button" className="btn-small" aria-label={`Открыть бота @${bot}`} onClick={() => openChat(bot)}>
+            Открыть бота
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/** «Скопировать» → «Скопировано» на пару секунд; буфер недоступен — молча, текст и так на экране. */
+function CopyButton({ text, label }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <button type="button" className="btn-small" aria-label={label} onClick={copy}>
+      {copied ? "Скопировано" : "Скопировать"}
+    </button>
   );
 }
 
@@ -341,7 +380,6 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
   const [tgId, setTgId] = useState("");
   const [busy, setBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const link = s.masterLink;
 
@@ -356,19 +394,9 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
   const newLink = async () => {
     setLinkBusy(true);
     setError("");
-    setCopied(false);
     const res = await onAction("master_link", { salonId: s.id });
     setLinkBusy(false);
     if (!res.ok) setError(actionErrorText(res.code, res.field));
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link.url);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
   };
 
   const save = async (e) => {
@@ -397,9 +425,8 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
             <button type="button" className="btn-small" onClick={() => shareLink(link.url, "Ваш кабинет мастера")}>
               Переслать
             </button>
-            <button type="button" className="btn-small" onClick={copy}>
-              {copied ? "Скопировано" : "Скопировать"}
-            </button>
+            {/* key: у новой ссылки своё «Скопировано» — старое к ней не относится. */}
+            <CopyButton key={link.url} text={link.url} label="Скопировать ссылку для мастера" />
           </span>
         </div>
       )}
