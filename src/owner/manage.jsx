@@ -5,11 +5,11 @@
 // (api.js); ответ { ok, code, field }. Токены ботов уходят только в теле
 // set_bots и после сохранения из полей стираются; сервер их не возвращает.
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { actionErrorText } from "./api.js";
 import { dayLabel, num } from "./format.js";
-import { appUrls } from "./salon.js";
-import { shareLink } from "./tg.js";
+import { appUrls, botFor } from "./salon.js";
+import { hapticSuccess, openChat, shareLink } from "./tg.js";
 
 // Как SLUG в supabase/functions/_shared/salon-bots.js (сервер проверит ещё раз).
 const SLUG = /^[a-z0-9][a-z0-9-]{1,31}$/;
@@ -170,17 +170,112 @@ export function Setup({ salon: s, onAction }) {
 
       <h2 className="section-head">Адреса мини-аппов</h2>
       <dl className="group urls">
-        <div className="url">
-          <dt>Мини-апп клиента</dt>
-          <dd className="code">{urls.client}</dd>
-        </div>
-        <div className="url">
-          <dt>Кабинет</dt>
-          <dd className="code">{urls.cabinet}</dd>
-        </div>
+        <AppUrl title="Мини-апп клиента" url={urls.client} bot={botFor(b, "client")} what="мини-аппа клиента" />
+        <AppUrl title="Кабинет" url={urls.cabinet} bot={botFor(b, "cabinet")} what="кабинета" />
       </dl>
-      <p className="footnote">Кнопки меню ботов консоль настраивает на эти адреса сама.</p>
+      <p className="footnote">
+        Кнопки меню ботов консоль настраивает на эти адреса сама. Клиенты и мастер открывают мини-апп через бота —
+        просто по адресу в браузере он не откроется.
+      </p>
     </>
+  );
+}
+
+function AppUrl({ title, url, bot, what }) {
+  return (
+    <div className="url">
+      <dt>{title}</dt>
+      <dd>
+        <CopyField text={url} label={`Скопировать адрес ${what}`} />
+      </dd>
+      {bot && (
+        <dd className="url-actions">
+          <button type="button" className="btn-small" aria-label={`Открыть бота @${bot}`} onClick={() => openChat(bot)}>
+            Открыть бота
+          </button>
+        </dd>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Текст и кнопка-иконка «скопировать» рядом. Скопировалось — иконка
+ * становится галочкой, а по самому тексту проходит подсветка: видно, что
+ * именно ушло в буфер. Буфер недоступен — ничего не меняется, текст и так
+ * на экране (его можно выделить).
+ */
+function CopyField({ text, label, className = "" }) {
+  const [copied, setCopied] = useState(false);
+  // Каждое копирование — новый ключ текста: анимация подсветки начинается заново.
+  const [flash, setFlash] = useState(0);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(t);
+  }, [copied, flash]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFlash((n) => n + 1);
+      setCopied(true);
+      hapticSuccess();
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <span className="copy-line">
+      <span key={flash} className={`code copy-text ${copied ? "is-copied" : ""} ${className}`.trim()}>
+        {text}
+      </span>
+      <button
+        type="button"
+        className="btn-icon copy-btn"
+        aria-label={label}
+        data-copied={copied ? "true" : "false"}
+        onClick={copy}
+      >
+        <CopyIcon />
+        <CheckIcon />
+      </button>
+      <span className="sr-only" role="status">
+        {copied ? "Скопировано" : ""}
+      </span>
+    </span>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg className="copy-icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="7" y="7" width="10" height="10" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M13 4.6V4.5A1.5 1.5 0 0 0 11.5 3h-6A2.5 2.5 0 0 0 3 5.5v6A1.5 1.5 0 0 0 4.5 13h.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg className="check-icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <path
+        d="m4.5 10.5 3.5 3.5 7.5-8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength="1"
+      />
+    </svg>
   );
 }
 
@@ -341,7 +436,6 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
   const [tgId, setTgId] = useState("");
   const [busy, setBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const link = s.masterLink;
 
@@ -356,19 +450,9 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
   const newLink = async () => {
     setLinkBusy(true);
     setError("");
-    setCopied(false);
     const res = await onAction("master_link", { salonId: s.id });
     setLinkBusy(false);
     if (!res.ok) setError(actionErrorText(res.code, res.field));
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link.url);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
   };
 
   const save = async (e) => {
@@ -388,7 +472,8 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
     <Check ok={hasMaster || s.masterExpected} title="Роль мастера" okText={text} todoText={text}>
       {!hasMaster && s.bots.client && link && (
         <div className="master-link">
-          <span className="code link-url">{link.url}</span>
+          {/* key: у новой ссылки своя отметка «скопировано» — старая к ней не относится. */}
+          <CopyField key={link.url} text={link.url} label="Скопировать ссылку для мастера" className="link-url" />
           <span className="row-sub wrap">
             Одноразовая{link.expiresAt ? `, действует до ${dayLabel(link.expiresAt)}` : ""}. Мастер открывает её в
             Telegram и жмёт «Запустить».
@@ -396,9 +481,6 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
           <span className="confirm-actions">
             <button type="button" className="btn-small" onClick={() => shareLink(link.url, "Ваш кабинет мастера")}>
               Переслать
-            </button>
-            <button type="button" className="btn-small" onClick={copy}>
-              {copied ? "Скопировано" : "Скопировать"}
             </button>
           </span>
         </div>

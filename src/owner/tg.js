@@ -53,6 +53,12 @@ export function shareLink(url, text) {
   else window.open(share, "_blank", "noopener");
 }
 
+/** Отклик «получилось» (скопировано); вне Telegram — ничего. */
+export function hapticSuccess() {
+  const h = window.Telegram?.WebApp?.HapticFeedback;
+  if (h && atLeast("6.1")) h.notificationOccurred?.("success");
+}
+
 export function haptic() {
   const h = window.Telegram?.WebApp?.HapticFeedback;
   if (h && atLeast("6.1")) h.selectionChanged?.();

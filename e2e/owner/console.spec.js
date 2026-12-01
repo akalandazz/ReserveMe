@@ -314,6 +314,54 @@ test.describe("управление мастерами", () => {
     await expect(url).not.toHaveText(first);
   });
 
+  test("адреса мини-аппов: скопировать, открыть бота клиента и кабинета", async ({ owner: { page }, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: /Владислава/ }).click();
+
+    // Кнопка — иконка без текста; скопировано — галочка, подсветка на самом адресе, «Скопировано» для чтеца.
+    const copyCabinet = page.getByRole("button", { name: "Скопировать адрес кабинета" });
+    await expect(copyCabinet).toHaveText("");
+    const cabinetUrl = page.locator(".copy-text", { hasText: /\/admin\.html\?salon=main$/ });
+    await copyCabinet.click();
+    await expect(copyCabinet).toHaveAttribute("data-copied", "true");
+    await expect(cabinetUrl).toHaveClass(/is-copied/);
+    await expect(page.getByRole("status").filter({ hasText: "Скопировано" })).toHaveCount(1);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/admin\.html\?salon=main$/);
+    await expect(copyCabinet).toHaveAttribute("data-copied", "false", { timeout: 4000 });
+    await expect(cabinetUrl).not.toHaveClass(/is-copied/);
+
+    await page.getByRole("button", { name: "Скопировать адрес мини-аппа клиента" }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toMatch(/\/\?salon=main$/);
+
+    // Вне Telegram — вкладкой; у каждого мини-аппа свой бот.
+    for (const [bot, url] of [
+      ["main_book_bot", "https://t.me/main_book_bot"],
+      ["main_cab_bot", "https://t.me/main_cab_bot"],
+    ]) {
+      const popup = page.waitForEvent("popup");
+      await page.getByRole("button", { name: `Открыть бота @${bot}` }).click();
+      expect((await popup).url()).toBe(url);
+    }
+  });
+
+  test("без отдельного бота кабинета кабинет открывает бот клиента; без логина — кнопки нет", async ({
+    owner: { page },
+  }) => {
+    // gamma: бота кабинета нет — оба адреса ведут в бот клиента.
+    await page.getByRole("button", { name: /gamma/ }).click();
+    await expect(page.getByRole("button", { name: /Открыть бота/ })).toHaveCount(0);
+    await page.getByLabel("Токен бота клиента").fill("999001:AAE-gamma-client");
+    await page.getByRole("button", { name: "Подключить ботов" }).click();
+    await expect(page.getByRole("button", { name: "Открыть бота @gamma_book_bot" })).toHaveCount(2);
+
+    // beta: боты ещё в SALON_BOTS — логина нет, открыть нечего; скопировать можно.
+    await page.getByRole("button", { name: "Мастера", exact: true }).click();
+    await page.getByRole("button", { name: /Нино/ }).click();
+    await expect(page.getByRole("button", { name: /Открыть бота/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Скопировать адрес кабинета" })).toBeVisible();
+  });
+
   test("ссылка без бота клиента — кнопки нет, подсказка", async ({ owner: { page } }) => {
     await page.getByRole("button", { name: /gamma/ }).click();
     const setup = page.getByRole("list", { name: "Подключение" });

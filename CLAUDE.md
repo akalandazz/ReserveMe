@@ -403,7 +403,9 @@ Masters and clients never reach it, and nothing they or `add-master` can do gran
   accounts), «Подключить мастера» → «Новый мастер» form. `manage.jsx` holds the form,
   «Подключение» (bot usernames, the «Боты мастера» token form — `type="password"`,
   cleared after a save —, «Настройка в Telegram» with «Повторить», the master link
-  with «Переслать»/«Скопировать», the Telegram-id fallback, the mini-app URLs — at the
+  with «Переслать»/«Скопировать», the Telegram-id fallback, the mini-app URLs with
+  «Скопировать» and «Открыть бота» (`botFor()` in `salon.js`: the cabinet bot, else the
+  client bot; hidden while the username is unknown) — at the
   top of the card until everything is connected, including `setupOk !== false`), the
   list's «Перенести» banner for `envSalons`, and «Управление» (disable with an inline
   confirm, enable, purge only when disabled, behind retyping the slug). Calls the route with a
