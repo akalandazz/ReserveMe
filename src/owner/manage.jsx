@@ -9,7 +9,7 @@ import { useEffect, useId, useState } from "react";
 import { actionErrorText } from "./api.js";
 import { dayLabel, num } from "./format.js";
 import { appUrls, botFor } from "./salon.js";
-import { openChat, shareLink } from "./tg.js";
+import { hapticSuccess, openChat, shareLink } from "./tg.js";
 
 // Как SLUG в supabase/functions/_shared/salon-bots.js (сервер проверит ещё раз).
 const SLUG = /^[a-z0-9][a-z0-9-]{1,31}$/;
@@ -185,41 +185,97 @@ function AppUrl({ title, url, bot, what }) {
   return (
     <div className="url">
       <dt>{title}</dt>
-      <dd className="code">{url}</dd>
-      <dd className="confirm-actions url-actions">
-        <CopyButton text={url} label={`Скопировать адрес ${what}`} />
-        {bot && (
+      <dd>
+        <CopyField text={url} label={`Скопировать адрес ${what}`} />
+      </dd>
+      {bot && (
+        <dd className="url-actions">
           <button type="button" className="btn-small" aria-label={`Открыть бота @${bot}`} onClick={() => openChat(bot)}>
             Открыть бота
           </button>
-        )}
-      </dd>
+        </dd>
+      )}
     </div>
   );
 }
 
-/** «Скопировать» → «Скопировано» на пару секунд; буфер недоступен — молча, текст и так на экране. */
-function CopyButton({ text, label }) {
+/**
+ * Текст и кнопка-иконка «скопировать» рядом. Скопировалось — иконка
+ * становится галочкой, а по самому тексту проходит подсветка: видно, что
+ * именно ушло в буфер. Буфер недоступен — ничего не меняется, текст и так
+ * на экране (его можно выделить).
+ */
+function CopyField({ text, label, className = "" }) {
   const [copied, setCopied] = useState(false);
+  // Каждое копирование — новый ключ текста: анимация подсветки начинается заново.
+  const [flash, setFlash] = useState(0);
   useEffect(() => {
     if (!copied) return undefined;
-    const t = setTimeout(() => setCopied(false), 2000);
+    const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);
-  }, [copied]);
+  }, [copied, flash]);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
+      setFlash((n) => n + 1);
       setCopied(true);
+      hapticSuccess();
     } catch {
       setCopied(false);
     }
   };
 
   return (
-    <button type="button" className="btn-small" aria-label={label} onClick={copy}>
-      {copied ? "Скопировано" : "Скопировать"}
-    </button>
+    <span className="copy-line">
+      <span key={flash} className={`code copy-text ${copied ? "is-copied" : ""} ${className}`.trim()}>
+        {text}
+      </span>
+      <button
+        type="button"
+        className="btn-icon copy-btn"
+        aria-label={label}
+        data-copied={copied ? "true" : "false"}
+        onClick={copy}
+      >
+        <CopyIcon />
+        <CheckIcon />
+      </button>
+      <span className="sr-only" role="status">
+        {copied ? "Скопировано" : ""}
+      </span>
+    </span>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg className="copy-icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="7" y="7" width="10" height="10" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M13 4.6V4.5A1.5 1.5 0 0 0 11.5 3h-6A2.5 2.5 0 0 0 3 5.5v6A1.5 1.5 0 0 0 4.5 13h.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg className="check-icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <path
+        d="m4.5 10.5 3.5 3.5 7.5-8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength="1"
+      />
+    </svg>
   );
 }
 
@@ -416,7 +472,8 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
     <Check ok={hasMaster || s.masterExpected} title="Роль мастера" okText={text} todoText={text}>
       {!hasMaster && s.bots.client && link && (
         <div className="master-link">
-          <span className="code link-url">{link.url}</span>
+          {/* key: у новой ссылки своя отметка «скопировано» — старая к ней не относится. */}
+          <CopyField key={link.url} text={link.url} label="Скопировать ссылку для мастера" className="link-url" />
           <span className="row-sub wrap">
             Одноразовая{link.expiresAt ? `, действует до ${dayLabel(link.expiresAt)}` : ""}. Мастер открывает её в
             Telegram и жмёт «Запустить».
@@ -425,8 +482,6 @@ function MasterCheck({ salon: s, hasMaster, onAction }) {
             <button type="button" className="btn-small" onClick={() => shareLink(link.url, "Ваш кабинет мастера")}>
               Переслать
             </button>
-            {/* key: у новой ссылки своё «Скопировано» — старое к ней не относится. */}
-            <CopyButton key={link.url} text={link.url} label="Скопировать ссылку для мастера" />
           </span>
         </div>
       )}

@@ -234,9 +234,9 @@
     "semantic_hash": "38ee64e3e40ebd3c74d5eed67e7f9ff5"
   },
   "e2e/owner/console.spec.js": {
-    "mtime": 1796160416.525088,
-    "seen": 1796160612.5537863,
-    "ast_hash": "4607c2e0bdef42ebfa796f2d4f374ebf",
+    "mtime": 1796160930.6146097,
+    "seen": 1796161040.4696999,
+    "ast_hash": "e061184f6cd3313fdd306d96054de662",
     "semantic_hash": ""
   },
   "e2e/support/fake-supabase.js": {
@@ -564,15 +564,15 @@
     "semantic_hash": "e2e69bc386cb1f5b5c59ed35a1be492e"
   },
   "src/owner/manage.jsx": {
-    "mtime": 1796160503.576491,
-    "seen": 1796160612.5538929,
-    "ast_hash": "2bc4653b601fbaa6951e2446fe56fa8c",
+    "mtime": 1796160891.2985847,
+    "seen": 1796161040.4698527,
+    "ast_hash": "cd11af70f9d2698a9dce61e88b3834bc",
     "semantic_hash": ""
   },
   "src/owner/owner.css": {
-    "mtime": 1796160387.1461487,
-    "seen": 1796160612.5538948,
-    "ast_hash": "4a2b3417e0a24333f5ce491e48a34fd4",
+    "mtime": 1796160922.5017858,
+    "seen": 1796161040.4698558,
+    "ast_hash": "412321dda29b6413c142e5298ab6b840",
     "semantic_hash": ""
   },
   "src/owner/salon.js": {
@@ -582,9 +582,9 @@
     "semantic_hash": ""
   },
   "src/owner/tg.js": {
-    "mtime": 1796047586.376076,
-    "seen": 1796048583.9314203,
-    "ast_hash": "49147c41a321cf15df2c49214c25a3ef",
+    "mtime": 1796160898.4942312,
+    "seen": 1796161040.4698603,
+    "ast_hash": "0f2fb85ff606f777da184946d1b7a004",
     "semantic_hash": ""
   },
   "src/owner/theme.js": {
@@ -840,9 +840,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796159996.1190245,
-    "seen": 1796160612.5539944,
-    "ast_hash": "7707599c4a669ec869c7d478ef3f83c3",
+    "mtime": 1796160617.4784355,
+    "seen": 1796161040.4699786,
+    "ast_hash": "f3bb7b30c567052afc8b87ac52f5da40",
     "semantic_hash": ""
   },
   "DESIGN.md": {

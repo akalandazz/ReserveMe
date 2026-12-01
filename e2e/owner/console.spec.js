@@ -318,11 +318,17 @@ test.describe("управление мастерами", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("button", { name: /Владислава/ }).click();
 
+    // Кнопка — иконка без текста; скопировано — галочка, подсветка на самом адресе, «Скопировано» для чтеца.
     const copyCabinet = page.getByRole("button", { name: "Скопировать адрес кабинета" });
+    await expect(copyCabinet).toHaveText("");
+    const cabinetUrl = page.locator(".copy-text", { hasText: /\/admin\.html\?salon=main$/ });
     await copyCabinet.click();
-    await expect(copyCabinet).toHaveText("Скопировано");
+    await expect(copyCabinet).toHaveAttribute("data-copied", "true");
+    await expect(cabinetUrl).toHaveClass(/is-copied/);
+    await expect(page.getByRole("status").filter({ hasText: "Скопировано" })).toHaveCount(1);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/admin\.html\?salon=main$/);
-    await expect(copyCabinet).toHaveText("Скопировать", { timeout: 4000 });
+    await expect(copyCabinet).toHaveAttribute("data-copied", "false", { timeout: 4000 });
+    await expect(cabinetUrl).not.toHaveClass(/is-copied/);
 
     await page.getByRole("button", { name: "Скопировать адрес мини-аппа клиента" }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());

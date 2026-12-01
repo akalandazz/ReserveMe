@@ -991,6 +991,124 @@ li.is-off .spark {
   user-select: none;
 }
 
+/* ─── Скопировать: текст + кнопка-иконка ─────────────────────── */
+
+.copy-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  user-select: none;
+}
+
+.copy-text {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 6px;
+}
+
+/* Подсветка проходит по тексту слева направо и гаснет — видно, что скопировано именно это. */
+.copy-text::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--good) 22%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.copy-text.is-copied::before {
+  animation: copy-sweep 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes copy-sweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  28%,
+  65% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+.btn-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--accent);
+  transition:
+    transform 0.12s ease,
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.btn-icon:active {
+  transform: scale(0.9);
+}
+
+@media (hover: hover) {
+  .btn-icon:hover {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
+  }
+}
+
+.copy-btn > svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity 0.18s ease,
+    transform 0.28s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.copy-btn .check-icon {
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.copy-btn .check-icon path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.copy-btn[data-copied="true"],
+.copy-btn[data-copied="true"]:hover {
+  background: color-mix(in srgb, var(--good) 16%, var(--surface-2));
+  color: var(--good);
+}
+
+.copy-btn[data-copied="true"] .copy-icon {
+  opacity: 0;
+  transform: scale(0.5) rotate(-12deg);
+}
+
+.copy-btn[data-copied="true"] .check-icon {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.copy-btn[data-copied="true"] .check-icon path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.32s ease 0.08s;
+}
+
 /* Формы. Поля ≥ 16px — иначе iOS увеличивает страницу при фокусе. */
 .form {
   padding: 4px 0;
@@ -1104,5 +1222,18 @@ li.is-off .spark {
   .page-detail,
   .icon.spin {
     animation: none;
+  }
+
+  /* Без движения: подсветка просто стоит, пока отметка «скопировано» видна. */
+  .copy-text.is-copied::before {
+    animation: none;
+    transform: none;
+    opacity: 1;
+  }
+
+  .btn-icon,
+  .copy-btn > svg,
+  .copy-btn[data-copied="true"] .check-icon path {
+    transition: none;
   }
 }
